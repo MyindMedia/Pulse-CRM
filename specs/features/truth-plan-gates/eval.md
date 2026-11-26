@@ -21,7 +21,7 @@ RD: ./rd.md
 | U-05 | Settings shows an upgrade card, not the switch, on Core | Playwright on staging with a Core test studio | NOT RUN | Needs a browser. On staging, sign in to a Core test studio, open Settings > Integrations: the AI receptionist card shows "Growth unlocks the AI receptionist" and an upgrade button instead of the switch |
 | U-06 | Public visitor check-in refused on Core, works on Growth | convex-test on `visitors.register` | PASS | `convex/planGates.test.ts` "U-06: public check-in is refused on Core and works on Growth", "U-06b: an operator switch-off refuses check-in on Growth too", "U-06c: a Core studio that already had visits keeps check-in until its notice date passes" |
 | U-07 | Unknown slug on the public check-in gives a plain error | convex-test | PASS | `convex/planGates.test.ts` "U-07: an unknown slug gives a plain error" |
-| U-08 | Member without the chosen role cannot list or add visitors | convex-test with engineer identity → FORBIDDEN | NOT RUN | Not built: decision 3 (which role may read the visitor log) has no recommendation in the write-up, so the role check is left out for the owner to choose. Today any signed-in member of the studio can still list and add visitors |
+| U-08 | Member without the chosen role cannot list or add visitors | convex-test with an intern identity → FORBIDDEN (owner chose intern, 2026-11-25) | PASS (round 4, see R4-01) | `convex/visitors.test.ts` "H210-R2-04: an intern cannot read or write the visitor log (owner decision), every other staff role can" |
 | U-09 | Signed-out caller cannot list visitors | convex-test → error | PASS | `convex/planGates.test.ts` "U-09: a signed-out caller cannot list visitors" |
 | U-10 | Member of studio A cannot read studio B's visitors | convex-test | PASS | `convex/planGates.test.ts` "U-10: a member of studio A cannot read or check out studio B's visitors" |
 | U-11 | Exports behave per decision 1 for Core, Growth and a billing-locked studio | convex-test | PASS | `convex/planGates.test.ts` "U-11: Core, Growth and a billing-locked studio can all export" (decision 1a: all six exports open on every plan) and "exports still need the role permission: an engineer cannot export clients" |
@@ -31,7 +31,7 @@ RD: ./rd.md
 ## Round 2 checks (review findings, 2026-11-12)
 | ID | Check | How to verify | Result | Evidence |
 |---|---|---|---|---|
-| R2-01 | H210-05: a member without the chosen role cannot read, add or check out visitors | convex-test with the lowest role → FORBIDDEN | NOT RUN | Not built, same as U-08: decision 3 (which role may read the visitor log) is not made in the write-up or in the round-2 owner decisions, and the existing client-read permission is held by every role including intern, so reusing it would change nothing. Owner: name the role and the check is one line in each of `visitors.list`, `directory`, `registerManual`, `checkOut` |
+| R2-01 | H210-05: a member without the chosen role cannot read, add or check out visitors | convex-test with the lowest role → FORBIDDEN | PASS (round 4, see R4-01) | Built in round 4 after the owner chose to keep interns out: `visitors.read` (every staff role but intern). `convex/visitors.test.ts` "H210-R2-04: an intern cannot read or write the visitor log..." |
 
 
 ## Round 3 checks (re-review, 2026-11-12)
@@ -40,3 +40,16 @@ RD: ./rd.md
 | R3-01 | H210-R2-04 (part): the visitor log (`list`, `directory`, `registerManual`, `checkOut`) needs a studio role that can read clients (`artists.read`); a member without it is refused, front-desk staff such as an intern keep working | convex-test with a member whose `artists.read` is removed | PASS | `convex/visitors.test.ts` "H210-R2-04: the visitor log needs a studio role that can read clients" |
 
 R2-01 above stays NOT RUN: every staff role, intern included, holds `artists.read`, so this check only shuts out callers with no client-read right (overrides, non-staff viewers). Keeping an intern out of the visitor log is a choice of role the owner has not made.
+
+## Round 4 checks (owner decision 3: interns stay out of the visitor log, 2026-11-25)
+Risk: High (a Convex read that returns walk-in names, emails and phones). Owner decision: interns are kept out of the visitor log. Implemented as a new capability `visitors.read`, held by every studio role that held `artists.read` except intern (and by agency owner/admin acting as a studio), so the server, the web nav, the page guard and the device mirror all read one rule.
+
+| ID | Check | How to verify | Result | Evidence |
+|---|---|---|---|---|
+| R4-01 | H210-R2-04 / R2-01: an intern is refused by `visitors.list`, `directory`, `registerManual` and `checkOut`; a refused check-out writes nothing and a refused manual entry adds no visit | convex-test with an intern member | PASS | `convex/visitors.test.ts` "H210-R2-04: an intern cannot read or write the visitor log (owner decision), every other staff role can" (fails without the fix) |
+| R4-02 | Every other staff role (owner, manager, engineer, assistant engineer, artist relations, producer, accountant) still reads the log and the directory | same test, loop over roles | PASS | same test |
+| R4-03 | Same class: the device mirror (`sync.snapshot` / change feed) does not hand an intern the `visitors` table | `tablesFor` / `rowAllowed` with the intern capability set | PASS | `convex/visitors.test.ts` "H210-R2-04: the device mirror never hands an intern the visitor log" (fails without the fix: the table had no mirror gate) |
+| R4-04 | Web: the Visitors nav item is hidden without `visitors.read` and `/visitors` shows the no-access panel instead of erroring | `src/lib/nav.ts` capability, `CapabilityGuard` in `src/app/(app)/visitors/page.tsx` | PENDING (QA browser check as an intern) | |
+
+R2-01 is now covered by R4-01. Not changed: the activity feed (`activity.read`, interns hold it) still shows "<name> checked in at the front desk" lines with the guest's name and purpose, never email or phone. Owner call whether that counts as the visitor log.
+

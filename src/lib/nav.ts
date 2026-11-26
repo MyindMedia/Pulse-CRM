@@ -78,7 +78,7 @@ export const NAV: NavItem[] = [
   { label: "Calendar", href: "/calendar", icon: CalendarDays, blurb: "Sessions and room bookings", feature: "calendar", group: "studio" },
   { label: "Schedule", href: "/schedule", icon: CalendarClock, blurb: "Staff shifts - who's working, in which room", feature: "schedule", group: "studio" },
   { label: "Time Clock", href: "/clock", icon: AlarmClock, blurb: "Clock in and out - your hours and recent entries", feature: "schedule", group: "studio" },
-  { label: "Visitors", href: "/visitors", icon: UserCheck, blurb: "Front-desk guest log - QR check-in, timestamps and outreach contacts", feature: "visitors", group: "studio" },
+  { label: "Visitors", href: "/visitors", icon: UserCheck, blurb: "Front-desk guest log - QR check-in, timestamps and outreach contacts", feature: "visitors", capability: "visitors.read", group: "studio" },
   { label: "Payments", href: "/payments", icon: Receipt, blurb: "Invoices and cash flow", feature: "payments", capability: "invoices.read", group: "business" },
   { label: "Packages", href: "/packages", icon: Package, blurb: "Prepaid hour blocks - sell studio time up front", capability: "invoices.read", group: "business" },
   { label: "Expenses", href: "/expenses", icon: Wallet, blurb: "Costs and profit - the other half of the books", capability: "insights.read", group: "business" },
