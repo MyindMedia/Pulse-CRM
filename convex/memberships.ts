@@ -68,8 +68,9 @@ export function hasPriorityBooking(plan: PlanPerks | null): boolean {
 export const listPlans = query({
   args: { activeOnly: v.optional(v.boolean()) },
   handler: async (ctx, { activeOnly }) => {
+    // Plan prices are the studio's rate card: client money (invoices.read).
     const orgId = await currentOrg(ctx);
-    await requireCapability(ctx, "sessions.read", { orgId });
+    await requireCapability(ctx, "invoices.read", { orgId });
     const rows = await ctx.db.query("membershipPlans").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     return rows
       .filter((p) => (activeOnly ? p.active : true))
@@ -128,8 +129,9 @@ export const setPlanActive = mutation({
 export const listMemberships = query({
   args: {},
   handler: async (ctx) => {
+    // Each membership carries its plan price: client money (invoices.read).
     const orgId = await currentOrg(ctx);
-    await requireCapability(ctx, "sessions.read", { orgId });
+    await requireCapability(ctx, "invoices.read", { orgId });
     const rows = await ctx.db.query("memberships").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     return Promise.all(
       rows.map(async (m) => {

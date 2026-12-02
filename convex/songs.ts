@@ -3,7 +3,7 @@ import { claimFile, fileUrl, retireFile } from "./lib/media";
 import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v } from "convex/values";
-import { currentOrg, currentOrgWithCapability} from "./lib/tenant";
+import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { isReleasable } from "./lib/guardrails";
 
 const stageV = v.union(
@@ -148,9 +148,13 @@ export const overview = query({
 
     // Open balance = sum of what's still owed across the song's sessions.
     // Outstanding mirrors payments.ts: rateCents - amountPaidCents, floored at 0.
+    // Money: invoices.read. Staff without it get no figure and no "Collect balance" cue.
+    const sight = await currentMoneySight(ctx);
     let openBalanceCents = 0;
-    for (const s of sessions) {
-      openBalanceCents += Math.max(0, s.rateCents - (s.amountPaidCents ?? 0));
+    if (sight.money) {
+      for (const s of sessions) {
+        openBalanceCents += Math.max(0, s.rateCents - (s.amountPaidCents ?? 0));
+      }
     }
 
     // Has any completed session that has not yet produced a recap artifact?
@@ -172,7 +176,7 @@ export const overview = query({
 
     // Next-action heuristic, in priority order.
     let nextAction: string;
-    if (openBalanceCents > 0) nextAction = "Collect balance";
+    if (sight.money && openBalanceCents > 0) nextAction = "Collect balance";
     else if (completedAwaitingRecap) nextAction = "Send recap";
     else if (splitIncomplete) nextAction = "Complete split sheet";
     else nextAction = "On track";
@@ -185,7 +189,7 @@ export const overview = query({
       ownerName: owner?.name ?? null,
       clientId: artist?._id ?? null,
       clientName: artist?.name ?? null,
-      openBalanceCents,
+      openBalanceCents: sight.money ? openBalanceCents : null,
       sessionCount: sessions.length,
       splitStatus: split?.status ?? null,
       nextAction,
