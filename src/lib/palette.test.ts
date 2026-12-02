@@ -47,6 +47,8 @@ function mount<T>(initial: T) {
   let out!: T;
   const render = () => {
     rt.i = 0; rt.e = 0;
+    // Test harness, not a component: drives the hook with fake timers.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     out = useDebouncedValue(input, PALETTE_DEBOUNCE_MS);
     for (const i of pending.splice(0)) {
       rt.effects[i].cleanup?.();
