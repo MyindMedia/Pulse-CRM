@@ -81,7 +81,7 @@ describe("outreach drafts and approval", () => {
     const d = (await t.run((ctx) => ctx.db.get(id)))!;
     expect(d.status).toBe("draft");
     expect(d.approvedAt).toBeUndefined();
-    expect(d.text).toContain("I'm Lawrence, a Grammy-nominated producer. I've spent countless hours in studios");
+    expect(d.text).toContain("I'm Lawrence. I've spent countless hours in studios");
     expect(d.text).toContain("So I built Pulse OS, the studio operating system.");
     expect(d.text).not.toContain("hardest part");
     // Run twice, changes nothing the second time.
