@@ -7,7 +7,7 @@ import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { PALETTE_LIMIT, paletteTerm } from "./lib/paletteSearch";
+import { PALETTE_LIMIT, paletteTerm, rankInvoices } from "./lib/paletteSearch";
 
 type T = ReturnType<typeof convexTest>;
 
@@ -203,6 +203,71 @@ describe("search.commandPalette", () => {
     });
     const r = await q(owner(), "Skyline");
     expect(r.invoices.map((i) => i.number)).toEqual(["INV-0101", "INV-0100", "INV-0042"]);
+  });
+
+  it("ranks an exact invoice number first, and does not drop it behind newer ones", async () => {
+    await t.run(async (ctx) => {
+      for (let n = 0; n < 12; n++) {
+        await ctx.db.insert("invoices", invoice("org1", sky, `INV-1${String(n).padStart(3, "0")}`));
+      }
+    });
+    const exact = await q(owner(), "INV-0042");
+    expect(exact.invoices[0]?.number).toBe("INV-0042");
+    // Client name + number: the exact invoice stays first even when this
+    // client has a pile of newer invoices that would otherwise fill the cap.
+    const compound = await q(owner(), "Skyline INV-0042");
+    expect(compound.invoices[0]?.number).toBe("INV-0042");
+    expect(compound.clients.map((c) => c.name)).toEqual(["Skyline Rae"]);
+  });
+
+  it("caps after ranking, so an exact number is never pushed out by newer rows", () => {
+    const rows = Array.from({ length: 12 }, (_, n) => ({
+      number: `INV-1${String(n).padStart(3, "0")}`,
+      _creationTime: 200 + n,
+    }));
+    rows.unshift({ number: "INV-0042", _creationTime: 1 });
+    const newestFirst = [...rows].sort((a, b) => b._creationTime - a._creationTime).slice(0, PALETTE_LIMIT);
+    expect(newestFirst.map((r) => r.number)).not.toContain("INV-0042");
+    const ranked = rankInvoices(rows, "INV-0042").slice(0, PALETTE_LIMIT);
+    expect(ranked[0]?.number).toBe("INV-0042");
+    expect(ranked).toHaveLength(PALETTE_LIMIT);
+  });
+
+  it("finds an invoice by a numeric fragment such as 42", async () => {
+    const r = await q(owner(), "42");
+    expect(r.invoices.map((i) => i.number)).toContain("INV-0042");
+    expect(r.invoices[0]?.number).toBe("INV-0042");
+  });
+
+  it("treats an accented query as the same as the unaccented name", async () => {
+    await t.run(async (ctx) => {
+      await ctx.db.insert("artists", artist("org1", "Zebulon Quasar"));
+    });
+    expect((await q(owner(), "Zébulon")).clients.map((c) => c.name)).toEqual(["Zebulon Quasar"]);
+  });
+
+  it("sorts matching clients A–Z, with an exact name first", async () => {
+    await t.run(async (ctx) => {
+      for (const n of ["Patl", "Pata", "Patk", "Pat"]) {
+        await ctx.db.insert("artists", artist("org1", n));
+      }
+    });
+    expect((await q(owner(), "Pat")).clients.map((c) => c.name)).toEqual(["Pat", "Pata", "Patk", "Patl"]);
+  });
+
+  it("for a client name, returns the soonest upcoming sessions, not the most recently created", async () => {
+    const now = Date.now();
+    const day = 86_400_000;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("sessions", session("org1", sky, "Midnight Overdub", now + day));
+      for (let n = 0; n < 8; n++) {
+        await ctx.db.insert("sessions", session("org1", sky, `Overdub Block ${n}`, now + (20 + n) * day));
+      }
+      await ctx.db.insert("sessions", session("org1", sky, "Last week", now - day));
+    });
+    const r = await q(owner(), "Skyline");
+    expect(r.sessions[0]?.title).toBe("Midnight Overdub");
+    expect(r.sessions.map((s) => s.title)[0]).not.toMatch(/^Overdub Block/);
   });
 
   it("does not collect an org's tables: the source reads only through take() and search indexes", () => {

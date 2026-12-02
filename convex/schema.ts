@@ -1636,6 +1636,8 @@ export default defineSchema({
     .index("by_org_start", ["orgId", "startTime"])
     .index("by_song", ["songId"])
     .index("by_artist", ["artistId"])
+    // Cmd-K follows a client to their soonest upcoming (then recent past) bookings.
+    .index("by_artist_start", ["artistId", "startTime"])
     // The command palette (search.commandPalette) looks a booking up by title.
     .searchIndex("search_title", { searchField: "title", filterFields: ["orgId"] }),
 

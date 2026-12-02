@@ -7,7 +7,14 @@ import { orgGate } from "./lib/tier";
 import { capabilitiesForTier } from "./lib/entitlements";
 import { isClient } from "./lib/catalogArtists";
 import { effectiveStatus } from "./invoices";
-import { PALETTE_LIMIT, paletteTerm } from "./lib/paletteSearch";
+import {
+  PALETTE_LIMIT,
+  invoiceSearchTerms,
+  orderSessions,
+  paletteTerm,
+  rankInvoices,
+  sortClients,
+} from "./lib/paletteSearch";
 import type { CapabilityKey } from "./lib/pricing";
 import type { Capability } from "./lib/accessTypes";
 
@@ -21,8 +28,9 @@ import type { Capability } from "./lib/accessTypes";
    reply carries an empty list. Sessions never carry rates, deposits or
    balances, and clients never carry lifetime value. */
 
-/** A client's most recent bookings or invoices to pull in per matching client
- *  name, and how many matching clients we follow. 5 x 5 = 25 reads at most. */
+/** A client's upcoming (and recent past) bookings, or recent invoices, to
+ *  pull in per matching client name, and how many matching clients we follow.
+ *  5 clients × (5 upcoming + 5 past) is bounded. */
 const CLIENTS_FOLLOWED = 5;
 const PER_CLIENT = 5;
 
@@ -74,7 +82,10 @@ export const commandPalette = query({
         .withSearchIndex("search_name", (s) => s.search("name", term).eq("orgId", orgId))
         .take(PALETTE_LIMIT * 2);
       // The index already filters by org; the check here is the second lock.
-      artistHits = rows.filter((a) => a.orgId === orgId && isClient(a)).slice(0, PALETTE_LIMIT);
+      artistHits = sortClients(
+        rows.filter((a) => a.orgId === orgId && isClient(a)),
+        term,
+      ).slice(0, PALETTE_LIMIT);
     }
     const followed = artistHits.slice(0, CLIENTS_FOLLOWED);
     const nameOf = new Map<Id<"artists">, string>(artistHits.map((a) => [a._id, a.name]));
@@ -83,17 +94,18 @@ export const commandPalette = query({
       ? artistHits.map((a) => ({ _id: a._id, name: a.name, type: a.type, status: a.status }))
       : [];
 
-    // ── Sessions: by title, plus the latest bookings of matching clients ──
+    // ── Sessions: by title, plus each matching client's soonest upcoming
+    //    (then most recent past) bookings. Date.now() is only used to split
+    //    upcoming from past in this short-lived search; it is not a write. ──
     let sessions: { _id: Id<"sessions">; title: string; clientName: string; startTime: number; status: Doc<"sessions">["status"] }[] = [];
     if (sessionsOn) {
+      const now = Date.now();
       const [byTitle, ...byClient] = await Promise.all([
         ctx.db
           .query("sessions")
           .withSearchIndex("search_title", (s) => s.search("title", term).eq("orgId", orgId))
           .take(PALETTE_LIMIT),
-        ...followed.map((a) =>
-          ctx.db.query("sessions").withIndex("by_artist", (i) => i.eq("artistId", a._id)).order("desc").take(PER_CLIENT),
-        ),
+        ...followed.map((a) => sessionsForArtist(ctx, a._id, now)),
       ]);
       const seen = new Set<Id<"sessions">>();
       const merged: Doc<"sessions">[] = [];
@@ -102,7 +114,7 @@ export const commandPalette = query({
         seen.add(s._id);
         merged.push(s);
       }
-      const capped = merged.slice(0, PALETTE_LIMIT);
+      const capped = orderSessions(merged, now).slice(0, PALETTE_LIMIT);
       // Names for title hits whose client wasn't among the name hits.
       const missing = [...new Set(capped.map((s) => s.artistId).filter((id) => !nameOf.has(id)))];
       const fetched = await Promise.all(missing.map((id) => ctx.db.get(id)));
@@ -120,10 +132,14 @@ export const commandPalette = query({
     let invoices: { _id: Id<"invoices">; number: string; clientName: string; status: string; amountCents: number }[] = [];
     if (invoicesOn) {
       const [byNumber, ...byClient] = await Promise.all([
-        ctx.db
-          .query("invoices")
-          .withSearchIndex("search_number", (s) => s.search("number", term).eq("orgId", orgId))
-          .take(PALETTE_LIMIT),
+        Promise.all(
+          invoiceSearchTerms(term).map((t) =>
+            ctx.db
+              .query("invoices")
+              .withSearchIndex("search_number", (s) => s.search("number", t).eq("orgId", orgId))
+              .take(PALETTE_LIMIT),
+          ),
+        ).then((arr) => arr.flat()),
         ...followed.map((a) =>
           ctx.db.query("invoices").withIndex("by_artist", (i) => i.eq("artistId", a._id)).order("desc").take(PER_CLIENT),
         ),
@@ -135,8 +151,9 @@ export const commandPalette = query({
         seen.add(inv._id);
         merged.push(inv);
       }
-      // Newest first, then the cap.
-      const capped = merged.sort((a, b) => b._creationTime - a._creationTime).slice(0, PALETTE_LIMIT);
+      // Exact number, then prefix, then the rest (newest first), then the cap.
+      // Ranking happens before the cap so INV-0042 is not pushed out by newer hits.
+      const capped = rankInvoices(merged, term).slice(0, PALETTE_LIMIT);
       const missing = [...new Set(capped.map((i) => i.artistId).filter((id) => !nameOf.has(id)))];
       const fetched = await Promise.all(missing.map((id) => ctx.db.get(id)));
       for (const a of fetched) if (a && a.orgId === orgId) nameOf.set(a._id, a.name);
@@ -158,9 +175,30 @@ export const commandPalette = query({
             .take(PALETTE_LIMIT)
         )
           .filter((s) => s.orgId === orgId)
+          .sort((a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base" }))
           .map((s) => ({ _id: s._id, title: s.title, stage: s.stage }))
       : [];
 
     return { clients, sessions, invoices, songs };
   },
 });
+
+/** Soonest upcoming bookings for one client, then the most recently past,
+ *  each capped. Uses by_artist_start so a newly created far-future session
+ *  cannot hide the one that is actually next. */
+async function sessionsForArtist(ctx: QueryCtx, artistId: Id<"artists">, now: number) {
+  const [upcoming, past] = await Promise.all([
+    ctx.db
+      .query("sessions")
+      .withIndex("by_artist_start", (q) => q.eq("artistId", artistId).gte("startTime", now))
+      .order("asc")
+      .take(PER_CLIENT),
+    ctx.db
+      .query("sessions")
+      .withIndex("by_artist_start", (q) => q.eq("artistId", artistId).lt("startTime", now))
+      .order("desc")
+      .take(PER_CLIENT),
+  ]);
+  return [...upcoming, ...past];
+}
+
