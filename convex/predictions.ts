@@ -177,8 +177,9 @@ export const upcomingRisks = query({
 export const roomPricing = query({
   args: {},
   handler: async (ctx) => {
+    // Room rates and suggested rates are client money, not just a booking read.
     const orgId = await currentOrg(ctx);
-    await requireCapability(ctx, "sessions.read", { orgId });
+    await requireCapability(ctx, "invoices.read", { orgId });
     const now = Date.now();
     const since = now - UTIL_WINDOW_DAYS * DAY;
     const rooms = await ctx.db.query("rooms").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
