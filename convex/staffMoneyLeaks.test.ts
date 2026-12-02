@@ -366,6 +366,9 @@ describe("mentionsMoney: amounts written without a leading $", () => {
     expect(mentionsMoney("1,200 dollars")).toBe(true);
     expect(mentionsMoney("15 €")).toBe(true);
     expect(mentionsMoney("＄15")).toBe(true);
+    expect(mentionsMoney("2,000 bucks")).toBe(true);
+    expect(mentionsMoney("US 1200")).toBe(true);
+    expect(mentionsMoney("fifteen thousand dollars")).toBe(true);
 
     expect(mentionsMoney("15 takes")).toBe(false);
     expect(mentionsMoney("BPM 120")).toBe(false);
@@ -375,6 +378,13 @@ describe("mentionsMoney: amounts written without a leading $", () => {
     expect(mentionsMoney("deposit")).toBe(false);
     expect(mentionsMoney("USD")).toBe(false);
     expect(mentionsMoney("$ per hour")).toBe(false);
+    // "rate" is only money next to a money cue, not a sample/bit/frame rate.
+    expect(mentionsMoney("sample rate of 48k")).toBe(false);
+    expect(mentionsMoney("rate of 48k")).toBe(false);
+    expect(mentionsMoney("bit rate of 320k")).toBe(false);
+    expect(mentionsMoney("frame rate of 24k")).toBe(false);
+    expect(mentionsMoney("tell us 1200 people showed up")).toBe(false);
+    expect(mentionsMoney("dollars are tight this month")).toBe(false);
   });
 });
 

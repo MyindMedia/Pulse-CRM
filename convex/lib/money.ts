@@ -169,16 +169,41 @@ const ADDON_SUFFIX = / \(\+[^)]*\)/;
 /* Currency amounts in prose. The original form is a leading symbol
  * (`$15k`, `£20`). That misses LLM/hand-written wording, so we also
  * catch a trailing symbol (`15 €`, fullwidth `＄15`), a currency code
- * or the word "dollars" next to an amount (`USD 1200`, `1,200 dollars`),
- * and a k/m suffix next to a money word (`15k fee`, `1.5m deal`). Plain
- * numbers (`15 takes`, `BPM 120`) and money words alone (`USD`, `rate`)
- * stay unflagged. */
-const MONEY_AMOUNT =
-  /[$£€＄]\s?\d|\d\s*[$£€＄]|\b(?:usd|eur|gbp|cad|aud)\s*[$£€＄]?\s*\d|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|cad|aud)\b|\d[\d,]*(?:\.\d+)?\s*dollars?\b|\bdollars?\s+\d|\d+(?:\.\d+)?\s?[km]\b\s+(?:fee|rate|deal|invoice|payment|deposit|balance|quote|payout|revenue|price|cost|billing|billed)\b|\b(?:fee|rate|deal|invoice|payment|deposit|balance|quote|payout|revenue|price|cost|billing|billed)\b(?:\s+of)?\s+\d+(?:\.\d+)?\s?[km]\b/i;
+ * or the word "dollars"/"bucks" next to an amount (`USD 1200`,
+ * `1,200 dollars`, `2,000 bucks`), a case-sensitive `US 1200`, simple
+ * spelled-out amounts (`fifteen thousand dollars`), and a k/m suffix
+ * next to a money word (`15k fee`, `1.5m deal`). Bare "rate" is not a
+ * money word: `sample/bit/frame rate of 48k` and `rate of 48k` stay
+ * unflagged; `15k rate` or `pay rate of 48k` still count. Plain
+ * numbers (`15 takes`, `BPM 120`) and money words alone stay unflagged. */
+const MONEY_WORDS = "fee|deal|invoice|payment|deposit|balance|quote|payout|revenue|price|cost|billing|billed";
+const RATE_CUE = "pay|hourly|daily|day|session|studio|room|billable|billing";
+const MONEY_AMOUNT = new RegExp(
+  [
+    "[$£€＄]\\s?\\d",
+    "\\d\\s*[$£€＄]",
+    "\\b(?:usd|eur|gbp|cad|aud)\\s*[$£€＄]?\\s*\\d",
+    "\\d[\\d,]*(?:\\.\\d+)?\\s*(?:usd|eur|gbp|cad|aud)\\b",
+    "\\d[\\d,]*(?:\\.\\d+)?\\s*(?:dollars?|bucks?)\\b",
+    "\\b(?:dollars?|bucks?)\\s+\\d",
+    `\\d+(?:\\.\\d+)?\\s?[km]\\b\\s+(?:${MONEY_WORDS}|rate)\\b`,
+    `\\b(?:${MONEY_WORDS})\\b(?:\\s+of)?\\s+\\d+(?:\\.\\d+)?\\s?[km]\\b`,
+    `\\b(?:${RATE_CUE})\\s+rate\\b(?:\\s+of)?\\s+\\d+(?:\\.\\d+)?\\s?[km]\\b`,
+  ].join("|"),
+  "i",
+);
+// Case-sensitive so "tell us 1200 people showed up" is not a hit.
+const US_PREFIX = /\bUS\$?\s*\d/;
+const NUMBER_WORD =
+  "zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million";
+const SPELLED_MONEY = new RegExp(
+  `\\b(?:${NUMBER_WORD})(?:[\\s-]+(?:and\\s+)?(?:${NUMBER_WORD}))*\\s+(?:dollars?|bucks?)\\b`,
+  "i",
+);
 
 /** True when this prose carries a currency amount. */
 export function mentionsMoney(...text: Array<string | undefined | null>): boolean {
-  return text.some((t) => !!t && MONEY_AMOUNT.test(t));
+  return text.some((t) => !!t && (MONEY_AMOUNT.test(t) || US_PREFIX.test(t) || SPELLED_MONEY.test(t)));
 }
 
 /** Activity rows without the money this caller may not see. Same rows back for
