@@ -15,11 +15,11 @@ export function Pricing() {
       <GhostWord word="PRICING" className="text-obsidian/[0.05]" />
       <div className="relative z-10 mx-auto max-w-6xl">
         <Reveal className="mx-auto max-w-2xl text-center">
-          <p className="chrome-meta text-slate">Recording studio management software pricing</p>
+          <p className="chrome-meta text-obsidian/70">Recording studio management software pricing</p>
           <h2 className="chrome-display chrome-fill-dark mt-4 text-4xl leading-[1.05] sm:text-5xl">
             Three plans, <span className="not-italic text-gold-deep">no contract</span>
           </h2>
-          <p className="font-grotesk mt-5 text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-slate">
+          <p className="font-grotesk mt-5 text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-obsidian/70">
             Month to month, no per-seat fees, and card payments go to your own Stripe with no
             booking commission.
           </p>
@@ -38,12 +38,12 @@ export function Pricing() {
                   )}
                 >
                   <h3 className="font-grotesk text-xl font-semibold text-obsidian">{p.name}</h3>
-                  <p className="font-grotesk mt-1.5 text-sm text-slate">{p.tagline}</p>
+                  <p className="font-grotesk mt-1.5 text-sm text-obsidian/70">{p.tagline}</p>
                   <p className="mt-5 flex items-baseline gap-1.5">
                     <span className="chrome-display chrome-fill-dark text-5xl leading-[1.1]">
                       {formatUsd(p.monthlyCents)}
                     </span>
-                    <span className="font-meta text-xs text-slate">a month</span>
+                    <span className="font-meta text-xs text-obsidian/70">a month</span>
                   </p>
                   {p.unlimitedStudios && (
                     <p className="font-grotesk mt-2 text-sm font-medium text-gold-deep">

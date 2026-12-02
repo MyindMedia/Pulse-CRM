@@ -54,11 +54,11 @@ export function Features() {
       <GhostWord word="FEATURES" className="text-bone/[0.05]" />
       <div className="relative z-10 mx-auto max-w-6xl">
         <Reveal className="mx-auto max-w-2xl text-center">
-          <p className="chrome-meta text-slate">Recording studio management software</p>
-          <h2 className="chrome-display chrome-fill-dark mt-4 text-4xl sm:text-5xl">
+          <p className="chrome-meta text-steel">Recording studio management software</p>
+          <h2 className="chrome-display mt-4 text-4xl text-bone sm:text-5xl">
             Run the <span className="not-italic text-gold-deep">whole</span> studio from one place
           </h2>
-          <p className="font-grotesk mt-5 text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-slate">
+          <p className="font-grotesk mt-5 text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-steel">
             Bookings, scheduling, inventory, payments and song rights live in one
             system, and an AI manager runs the day-to-day, so you stop stitching
             apps together and chasing admin.
@@ -73,7 +73,7 @@ export function Features() {
                   <f.icon className="size-5" />
                 </span>
                 <h3 className="font-grotesk mt-5 text-xl font-semibold tracking-[-0.01em] text-bone">{f.title}</h3>
-                <p className="font-grotesk mt-2 text-sm leading-relaxed text-slate">{f.blurb}</p>
+                <p className="font-grotesk mt-2 text-sm leading-relaxed text-steel">{f.blurb}</p>
               </div>
             </Reveal>
           ))}

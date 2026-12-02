@@ -397,7 +397,6 @@ export function Hero() {
                 <span className="sr-only">Pulse</span>
                 <picture style={{ display: "contents" }}>
                   <source type="image/webp" srcSet="/pulse-logo-main.webp" />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/pulse-logo-main.png"
                     alt=""
@@ -666,7 +665,7 @@ export function Hero() {
           {[0, 1].map((copy) => (
             <ul key={copy} className="flex shrink-0 items-center" aria-hidden={copy === 1}>
               {CAPABILITIES.map((c) => (
-                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel/70">
+                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel">
                   <span className="size-1 rounded-full bg-gold/70" />
                   {c}
                 </li>
