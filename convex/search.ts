@@ -73,7 +73,8 @@ export const commandPalette = query({
         .query("artists")
         .withSearchIndex("search_name", (s) => s.search("name", term).eq("orgId", orgId))
         .take(PALETTE_LIMIT * 2);
-      artistHits = rows.filter(isClient).slice(0, PALETTE_LIMIT);
+      // The index already filters by org; the check here is the second lock.
+      artistHits = rows.filter((a) => a.orgId === orgId && isClient(a)).slice(0, PALETTE_LIMIT);
     }
     const followed = artistHits.slice(0, CLIENTS_FOLLOWED);
     const nameOf = new Map<Id<"artists">, string>(artistHits.map((a) => [a._id, a.name]));
@@ -155,7 +156,9 @@ export const commandPalette = query({
             .query("songs")
             .withSearchIndex("search_title", (s) => s.search("title", term).eq("orgId", orgId))
             .take(PALETTE_LIMIT)
-        ).map((s) => ({ _id: s._id, title: s.title, stage: s.stage }))
+        )
+          .filter((s) => s.orgId === orgId)
+          .map((s) => ({ _id: s._id, title: s.title, stage: s.stage }))
       : [];
 
     return { clients, sessions, invoices, songs };

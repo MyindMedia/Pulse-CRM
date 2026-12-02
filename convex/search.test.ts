@@ -98,6 +98,10 @@ describe("search.commandPalette", () => {
     expect(theirs.clients.map((c) => c.name)).toEqual(["Skyline Other Studio"]);
     expect(theirs.invoices).toHaveLength(1);
     expect(theirs.songs.map((s) => s.title)).toEqual(["Skyfall Secret"]);
+    // A title hit (no client name involved) is org-scoped too.
+    const vocalMine = await q(owner("org1"), "Vocal");
+    expect(vocalMine.sessions.map((x) => x.title)).toEqual(["Vocal tracking"]);
+    expect((await q(owner("org2"), "Vocal")).sessions.map((x) => x.title)).toEqual(["Vocal tracking secret"]);
     // Same invoice number in both orgs: each sees only its own.
     const a = await q(owner("org1"), "INV-0042");
     const b = await q(owner("org2"), "INV-0042");
