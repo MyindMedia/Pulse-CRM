@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "zu:ops": "node scripts/zu-ops.mjs",
     "zu:ops:check": "node scripts/zu-ops.mjs --check",
-    "prebuild": "convex codegen --typecheck=disable"
+    "prebuild": "node scripts/prebuild-codegen.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
