@@ -289,9 +289,18 @@
   * { border-color: var(--color-hairline); }
 
   /* touch-action: manipulation removes double-tap-to-zoom (and its 300ms tap
-     delay) so the mobile view stays locked at one size; scroll panning still
-     works everywhere. */
+     delay); scroll panning and pinch-zoom still work everywhere (the viewport
+     no longer disables zoom, WCAG 1.4.4). */
   html { color-scheme: dark; -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+
+  /* iOS Safari zooms the page when a text field under 16px takes focus. Now
+     that pinch-zoom is allowed, keep fields at 16px on iOS only so focusing
+     one does not zoom the page. */
+  @supports (-webkit-touch-callout: none) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select,
+    textarea { font-size: max(16px, 1em); }
+  }
 
   /* Lenis smooth scroll (marketing only; class is set on <html> at runtime). */
   html.lenis, html.lenis body { height: auto; }
