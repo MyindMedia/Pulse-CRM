@@ -34,9 +34,13 @@ const pending: number[] = [];
 import { useDebouncedValue } from "./use-debounced-value";
 import {
   PALETTE_DEBOUNCE_MS,
+  SERVER_ROW,
+  firstPaletteValue,
   orderSessions,
   paletteCopy,
+  paletteItemFilter,
   paletteQueryArgs,
+  paletteRefining,
   paletteState,
   paletteTerm,
 } from "./palette";
@@ -107,6 +111,7 @@ describe("when a search runs", () => {
     expect(paletteTerm("s")).toBe("");
     expect(paletteTerm("  s  ")).toBe("");
     expect(paletteTerm(" sk ")).toBe("sk");
+    expect(paletteTerm("Zébulon")).toBe("Zebulon");
   });
 
   it("is skipped while the palette is closed, the input is empty, or the debounce is pending", () => {
@@ -134,6 +139,43 @@ describe("which state the palette shows", () => {
   });
   it("results when anything came back", () => {
     expect(paletteState({ typed: "sky", settled: "sky", result: some })).toBe("results");
+  });
+  it("keeps earlier results on screen while a refined query loads, and still flags refining", () => {
+    expect(paletteState({ typed: "skyl", settled: "sky", result: undefined, prior: some })).toBe("results");
+    expect(paletteState({ typed: "skyl", settled: "skyl", result: undefined, prior: some })).toBe("results");
+    expect(paletteRefining({ typed: "skyl", settled: "skyl", result: undefined })).toBe(true);
+    expect(paletteRefining({ typed: "sky", settled: "sky", result: some })).toBe(false);
+  });
+});
+
+describe("cmdk filter and first result", () => {
+  const loose = () => 0.9; // would have accepted a fuzzy description match
+  it("does not let a name fuzzy-match a Navigate description while a search is active", () => {
+    const inventory = "go Inventory";
+    expect(paletteItemFilter(inventory, "Quasar", ["Equipment assets and their value"], loose)).toBe(0);
+    expect(paletteItemFilter("go Media library", "Vexley", ["Every session, stem, mix"], loose)).toBe(0);
+    expect(paletteItemFilter("go Finished mixes", "Smithson", ["Numbered mix and master"], loose)).toBe(0);
+    expect(paletteItemFilter("go Payroll", "Yolanda", ["Staff hours, rates and labor cost"], loose)).toBe(0);
+  });
+  it("still finds a screen by a substring of its label, and keeps server rows", () => {
+    expect(paletteItemFilter("go Calendar", "cal", undefined, loose)).toBeGreaterThan(0);
+    expect(paletteItemFilter("go Payments", "invoice", ["invoice", "invoices"], loose)).toBeGreaterThan(0);
+    expect(paletteItemFilter(`${SERVER_ROW}client:a1`, "Quasar", undefined, loose)).toBe(1);
+  });
+  it("uses the loose fallback when the query is under two characters", () => {
+    expect(paletteItemFilter("go Inventory", "q", undefined, loose)).toBe(0.9);
+  });
+  it("the first visible row is the first client, then the soonest session", () => {
+    const result = {
+      clients: [{ _id: "a1" }],
+      sessions: [{ _id: "s1", startTime: 1 }],
+      invoices: [{ _id: "i1" }],
+      songs: [],
+    };
+    expect(firstPaletteValue(result, true, 0)).toBe(`${SERVER_ROW}client:a1`);
+    expect(firstPaletteValue({ ...result, clients: [] }, true, 0)).toBe(`${SERVER_ROW}session:s1`);
+    expect(firstPaletteValue({ ...result, clients: [], sessions: [] }, true, 0)).toBe(`${SERVER_ROW}invoice:i1`);
+    expect(firstPaletteValue({ ...result, clients: [], sessions: [] }, false, 0)).toBeUndefined();
   });
 });
 

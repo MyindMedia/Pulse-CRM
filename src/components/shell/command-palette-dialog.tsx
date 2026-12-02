@@ -14,9 +14,13 @@ import {
   PALETTE_DEBOUNCE_MS,
   SEARCHING_COPY,
   SEARCH_ERROR_COPY,
+  SERVER_ROW,
+  firstPaletteValue,
   orderSessions,
   paletteCopy,
+  paletteItemFilter,
   paletteQueryArgs,
+  paletteRefining,
   paletteState,
   paletteTerm,
 } from "@/lib/palette";
@@ -30,12 +34,8 @@ const QUICK_ACTIONS: { label: string; href: string; icon: typeof Plus; feature: 
   { label: "Create invoice", href: "/payments?new=1", icon: Plus, feature: "payments", capability: "invoices.send" },
 ];
 
-/** Rows that came from the server carry this value prefix. The server has
- *  already matched them, so cmdk's own text filter must not hide them (a
- *  session found by its client's name does not contain that name). */
-const SERVER_ROW = "srv:";
 const filter = (value: string, search: string, keywords?: string[]) =>
-  value.startsWith(SERVER_ROW) ? 1 : defaultFilter(value, search, keywords);
+  paletteItemFilter(value, search, keywords, defaultFilter);
 
 /** The palette itself; loaded by CommandPalette (command-palette.tsx) the
  *  first time it opens. It fetches nothing until two characters are typed and
@@ -124,9 +124,20 @@ type PaletteBodyProps = {
 
 /** The input and the list: no dialog, no portal, so a test can render it. */
 export function PaletteBody(p: PaletteBodyProps) {
+  const now = (p.now ?? Date.now)();
+  const [selected, setSelected] = React.useState("");
+  // Reset to the first server row when a new result set lands, so Enter
+  // cannot stay on a Navigate item cmdk highlighted while the query was
+  // still in flight. Arrow keys still move the highlight via onValueChange.
+  const onResults = React.useCallback((value: string | undefined) => {
+    if (value) setSelected(value);
+  }, []);
+
   return (
     <Command
       loop
+      value={selected}
+      onValueChange={setSelected}
       filter={filter}
       className="[&_[cmdk-group-heading]]:overline [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5"
     >
@@ -148,14 +159,14 @@ export function PaletteBody(p: PaletteBodyProps) {
         )}
 
         {p.typed && (
-          <SearchBoundary key={p.typed}>
-            <SearchResults {...p} />
+          <SearchBoundary resetKey={p.settled}>
+            <SearchResults {...p} nowStamp={now} onResults={onResults} />
           </SearchBoundary>
         )}
 
         <Command.Group heading="Quick actions">
           {p.quickActions.map((a) => (
-            <Item key={a.label} onSelect={() => p.onGo(a.href)}>
+            <Item key={a.label} value={a.label} onSelect={() => p.onGo(a.href)}>
               <a.icon className="size-4 text-gold" />
               {a.label}
             </Item>
@@ -164,7 +175,12 @@ export function PaletteBody(p: PaletteBodyProps) {
 
         <Command.Group heading="Navigate">
           {p.navItems.map((n) => (
-            <Item key={n.href} value={`go ${n.label} ${n.blurb}`} onSelect={() => p.onGo(n.href)}>
+            <Item
+              key={n.href}
+              value={`go ${n.label}`}
+              keywords={n.label === "Payments" ? ["invoice", "invoices"] : undefined}
+              onSelect={() => p.onGo(n.href)}
+            >
               <n.icon className="size-4 text-steel/70" />
               <span>{n.label}</span>
               <span className="ml-auto truncate text-xs text-steel/70">{n.blurb}</span>
@@ -178,19 +194,45 @@ export function PaletteBody(p: PaletteBodyProps) {
 
 /** Runs the one bounded query, and only when it is time to: the palette is
  *  open, two characters are typed, and the typing has paused. */
-function SearchResults(p: PaletteBodyProps) {
+function SearchResults(p: PaletteBodyProps & { nowStamp: number; onResults: (value: string | undefined) => void }) {
   const result = useQuery(api.search.commandPalette, paletteQueryArgs(p.open, p.typed, p.settled));
-  return <ResultGroups {...p} result={result} />;
+  // Keep the last completed result as render state (not a ref, not an effect)
+  // so a refined query can still show something while it loads.
+  const [prior, setPrior] = React.useState<ServerResult | undefined>(undefined);
+  if (!p.typed) {
+    if (prior !== undefined) setPrior(undefined);
+  } else if (result !== undefined && p.typed === p.settled && prior !== result) {
+    setPrior(result);
+  }
+  const displayed = p.typed ? (result ?? prior) : undefined;
+  return <ResultGroups {...p} result={result} prior={prior} displayed={displayed} />;
 }
 
-/** The result states and groups, from a result (or undefined while loading).
- *  Separate from the query so tests can hand it any answer. */
+/** The result states and groups. Separate from the query so tests can hand it
+ *  any answer, including a prior result kept on screen while a new one loads. */
 export function ResultGroups(
   p: Pick<PaletteBodyProps, "typed" | "settled" | "copy" | "invoices" | "onGo" | "here" | "now"> & {
     result: ServerResult | undefined;
+    prior?: ServerResult;
+    displayed?: ServerResult;
+    nowStamp?: number;
+    onResults?: (value: string | undefined) => void;
   },
 ) {
-  const state = paletteState({ typed: p.typed, settled: p.settled, result: p.result });
+  const state = paletteState({ typed: p.typed, settled: p.settled, result: p.result, prior: p.prior });
+  const refining = paletteRefining({ typed: p.typed, settled: p.settled, result: p.result });
+  const shown = p.displayed ?? p.result ?? p.prior;
+  const now = p.nowStamp ?? (p.now ?? Date.now)();
+
+  const first = shown && state === "results" ? firstPaletteValue(shown, p.invoices, now) : undefined;
+  const landed = p.typed === p.settled && p.result !== undefined;
+  React.useEffect(() => {
+    if (landed) p.onResults?.(first);
+    // Only when a search for the current term finishes, so typing does not
+    // yank the highlight back to the previous first row.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landed, first]);
+
   if (state === "idle") return null;
   if (state === "searching") {
     return (
@@ -199,26 +241,30 @@ export function ResultGroups(
       </div>
     );
   }
-  if (state === "none" || !p.result) {
+  if (state === "none" || !shown) {
     return (
       <div role="status" className="px-3 py-6 text-center text-sm text-steel/70">
         {p.copy.noResults}
       </div>
     );
   }
-  const r = p.result;
-  const now = (p.now ?? Date.now)();
+  const r = shown;
   const at = p.here();
   return (
     <>
+      {refining && (
+        <div role="status" className="px-3 py-1.5 text-xs text-steel/70">
+          {SEARCHING_COPY}
+        </div>
+      )}
       {r.clients.length > 0 && (
         <Command.Group heading="Clients">
           {r.clients.map((a) => (
             <Item key={a._id} value={`${SERVER_ROW}client:${a._id}`} onSelect={() => p.onGo(entityHref("client", a._id)!)}>
-              <Users className="size-4 text-steel/70" />
+              <Users className="size-4 shrink-0 text-steel/70" />
               <span className="truncate">{a.name}</span>
               <Tag push>{a.type}</Tag>
-              <ArrowRight className="size-3.5 text-steel/70" />
+              <ArrowRight className="size-3.5 shrink-0 text-steel/70" />
             </Item>
           ))}
         </Command.Group>
@@ -231,10 +277,13 @@ export function ResultGroups(
               value={`${SERVER_ROW}session:${s._id}`}
               onSelect={() => p.onGo(sessionHref(s._id, at), true)}
             >
-              <CalendarClock className="size-4 text-steel/70" />
-              <span className="truncate">{s.title}</span>
-              <span className="truncate text-xs text-steel/70">{s.clientName}</span>
-              <span className="ml-auto shrink-0 text-xs text-steel/70">{sessionWhen(s.startTime)}</span>
+              <CalendarClock className="size-4 shrink-0 text-steel/70" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{s.title}</span>
+                <span className="block truncate text-xs text-steel/70">
+                  {s.clientName} · {sessionWhen(s.startTime)}
+                </span>
+              </span>
               <Tag>{s.status.replace("_", " ")}</Tag>
             </Item>
           ))}
@@ -250,10 +299,12 @@ export function ResultGroups(
               value={`${SERVER_ROW}invoice:${i._id}`}
               onSelect={() => p.onGo(invoiceHref(i._id, at), true)}
             >
-              <Receipt className="size-4 text-steel/70" />
-              <span className="truncate">{i.number}</span>
-              <span className="truncate text-xs text-steel/70">{i.clientName}</span>
-              <span className="ml-auto shrink-0 text-xs text-steel/70">{money(i.amountCents)}</span>
+              <Receipt className="size-4 shrink-0 text-steel/70" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{i.number}</span>
+                <span className="block truncate text-xs text-steel/70">{i.clientName}</span>
+              </span>
+              <span className="shrink-0 text-xs text-steel/70">{money(i.amountCents)}</span>
               <Tag>{i.status}</Tag>
             </Item>
           ))}
@@ -263,10 +314,10 @@ export function ResultGroups(
         <Command.Group heading="Songs">
           {r.songs.map((s) => (
             <Item key={s._id} value={`${SERVER_ROW}song:${s._id}`} onSelect={() => p.onGo(entityHref("song", s._id)!)}>
-              <Music2 className="size-4 text-steel/70" />
+              <Music2 className="size-4 shrink-0 text-steel/70" />
               <span className="truncate">{s.title}</span>
               <Tag push>{s.stage}</Tag>
-              <ArrowRight className="size-3.5 text-steel/70" />
+              <ArrowRight className="size-3.5 shrink-0 text-steel/70" />
             </Item>
           ))}
         </Command.Group>
@@ -287,11 +338,18 @@ function sessionWhen(ts: number) {
 }
 
 /** A failed search shows one line and leaves the palette usable; the rest of
- *  the dialog (actions, navigation) stays. Reset by key on every new term. */
-export class SearchBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+ *  the dialog (actions, navigation) stays. `resetKey` clears a previous
+ *  failure when a new settled query starts, without remounting on every key. */
+export class SearchBoundary extends React.Component<
+  { children: React.ReactNode; resetKey?: string },
+  { failed: boolean }
+> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidUpdate(prev: Readonly<{ resetKey?: string }>) {
+    if (prev.resetKey !== this.props.resetKey && this.state.failed) this.setState({ failed: false });
   }
   render() {
     if (this.state.failed) {
@@ -317,14 +375,17 @@ function Item({
   children,
   onSelect,
   value,
+  keywords,
 }: {
   children: React.ReactNode;
   onSelect: () => void;
   value?: string;
+  keywords?: string[];
 }) {
   return (
     <Command.Item
       value={value}
+      keywords={keywords}
       onSelect={onSelect}
       className="flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-sm text-bone outline-none data-[selected=true]:bg-coal-2"
     >

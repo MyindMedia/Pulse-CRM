@@ -135,6 +135,7 @@ describe("palette states", () => {
     expect(renderToStaticMarkup(createElement(ResultGroups, { ...p, result: none }))).toContain("No clients, sessions, or invoices match.");
     expect(renderToStaticMarkup(createElement(ResultGroups, { ...p, typed: "", settled: "", result: undefined }))).toBe("");
   });
+
 });
 
 describe("a failed search", () => {
