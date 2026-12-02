@@ -45,6 +45,7 @@ describe("the public price tiles", () => {
     for (const t of tiers) {
       if (t.introBadge) {
         expect(t.stepUp).toContain(money(PLAN_LIMITS[t.tier].priceCents));
+        expect(t.introBadge.startsWith("Founding offer:")).toBe(true);
       } else {
         expect(t.stepUp).toBeNull();
         expect(t.price).toBe(money(PLAN_LIMITS[t.tier].priceCents));
