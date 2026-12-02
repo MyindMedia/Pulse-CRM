@@ -104,6 +104,15 @@ describe("server-side paywall", () => {
     expect(csv.filename).toBe("pulse-clients.csv");
   });
 
+  it("a billing-locked studio can still export the activity log", async () => {
+    // Seed a locked studio and export immediately — do not start payment
+    // setup first, or the trial begins and the lock lifts.
+    await seed(t, { billingStatus: "pending_card" });
+    await expect(owner(t).query(api.members.list, {})).rejects.toThrow(LOCKED);
+    const activity = await owner(t).mutation(api.exports.activityCsv, {});
+    expect(activity.filename).toBe("pulse-activity.csv");
+  });
+
   it("lets a studio waiting on its card finish the setup wizard, and nothing else", async () => {
     await seed(t, { billingStatus: "pending_card" });
     expect((await owner(t).query(api.onboarding.mine, {}))?.orgId).toBe("org_s");
