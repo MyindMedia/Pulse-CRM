@@ -187,4 +187,33 @@ describe("walk-in contacts stay off intern Clients queries", () => {
     const feed = await intern().query(api.activity.recent, {});
     expect(feed.some((row) => row.summary === "Ray Walkin checked in at the front desk")).toBe(true);
   });
+
+  it("keeps a sourceless existing client visible to the intern after check-in", async () => {
+    const marcoId = await t.run(async (ctx) =>
+      ctx.db.insert("artists", {
+        orgId: "org1", name: "Marco Manualadd", type: "artist",
+        email: "marco@studio.com", phone: "555-3000",
+        genres: [], tags: [], status: "active", lifetimeValueCents: 2_000,
+        sessionCount: 1, reliability: "solid",
+      }),
+    );
+
+    await t.mutation(api.visitors.register, {
+      slug: "studio", termsAccepted: true,
+      name: "Marco Manualadd", email: "marco@studio.com",
+    });
+
+    const after = await t.run(async (ctx) => ctx.db.get(marcoId));
+    expect(after!.source).toBeUndefined();
+    expect(after!.tags).toContain("Visitor");
+
+    const internList = await intern().query(api.artists.list, {});
+    const row = internList.find((r) => r._id === marcoId);
+    expect(contacts(row)).toEqual({
+      name: "Marco Manualadd", email: "marco@studio.com", phone: "555-3000",
+    });
+    expect(contacts(await intern().query(api.artists.get, { id: marcoId }))).toEqual({
+      name: "Marco Manualadd", email: "marco@studio.com", phone: "555-3000",
+    });
+  });
 });
