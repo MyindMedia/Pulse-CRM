@@ -7,7 +7,7 @@ import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { PALETTE_LIMIT, paletteTerm, rankInvoices } from "./lib/paletteSearch";
+import { PALETTE_LIMIT, invoiceExactNumbers, invoiceRank, invoiceSearchTerms, paletteTerm, rankInvoices, selectInvoices } from "./lib/paletteSearch";
 
 type T = ReturnType<typeof convexTest>;
 
@@ -233,10 +233,57 @@ describe("search.commandPalette", () => {
     expect(ranked).toHaveLength(PALETTE_LIMIT);
   });
 
-  it("finds an invoice by a numeric fragment such as 42", async () => {
+  it("invoiceSearchTerms never adds an INV- prefix the person did not type", () => {
+    const terms = invoiceSearchTerms("42");
+    expect(terms).toContain("0042");
+    expect(terms).toContain("042");
+    expect(terms.some((t) => /inv/i.test(t))).toBe(false);
+    expect(invoiceSearchTerms("999").some((t) => /inv/i.test(t))).toBe(false);
+    expect(invoiceSearchTerms("INV-0042")).toEqual(expect.arrayContaining(["INV-0042", "0042"]));
+    expect(invoiceExactNumbers("42")).toEqual(expect.arrayContaining(["INV-0042", "INV-042", "0042"]));
+  });
+
+  it("ranks a padded invoice as an exact match for a bare number, and not a peer of INV- noise", () => {
+    expect(invoiceRank("INV-0042", "42")).toBe(0);
+    expect(invoiceRank("INV-042", "42")).toBe(0);
+    expect(invoiceRank("INV-1011", "42")).toBe(2);
+    expect(invoiceRank("INV-1011", "999")).toBe(2);
+    expect(selectInvoices(
+      [
+        { number: "INV-0042", _creationTime: 1 },
+        { number: "INV-1011", _creationTime: 99 },
+      ],
+      "42",
+    ).map((r) => r.number)).toEqual(["INV-0042"]);
+    expect(selectInvoices(
+      [
+        { number: "INV-1011", _creationTime: 99 },
+        { number: "INV-1004", _creationTime: 98 },
+      ],
+      "999",
+    )).toEqual([]);
+  });
+
+  it("finds INV-0042 through the real query path for a bare 42, even among many newer INV- invoices", async () => {
+    await t.run(async (ctx) => {
+      for (let n = 0; n < 12; n++) {
+        await ctx.db.insert("invoices", invoice("org1", sky, `INV-1${String(n).padStart(3, "0")}`));
+      }
+    });
     const r = await q(owner(), "42");
     expect(r.invoices.map((i) => i.number)).toContain("INV-0042");
     expect(r.invoices[0]?.number).toBe("INV-0042");
+    // Not a fallback of the eight newest INV- rows (INV-1011 … INV-1004).
+    expect(r.invoices[0]?.number).not.toMatch(/^INV-1/);
+  });
+
+  it("returns no invoices for a number that matches nothing, not the newest INV- rows", async () => {
+    await t.run(async (ctx) => {
+      for (let n = 0; n < 12; n++) {
+        await ctx.db.insert("invoices", invoice("org1", sky, `INV-1${String(n).padStart(3, "0")}`));
+      }
+    });
+    expect((await q(owner(), "999")).invoices).toEqual([]);
   });
 
   it("treats an accented query as the same as the unaccented name", async () => {

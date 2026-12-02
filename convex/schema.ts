@@ -1914,6 +1914,8 @@ export default defineSchema({
     .index("by_org_status", ["orgId", "status"])
     .index("by_org_paidAt", ["orgId", "paidAt"])
     .index("by_artist", ["artistId"])
+    // Exact number lookup for the palette (INV-0042 from a bare "42").
+    .index("by_org_number", ["orgId", "number"])
     // The command palette looks an invoice up by its number (INV-0042).
     .searchIndex("search_number", { searchField: "number", filterFields: ["orgId"] }),
 

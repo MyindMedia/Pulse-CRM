@@ -9,10 +9,11 @@ import { isClient } from "./lib/catalogArtists";
 import { effectiveStatus } from "./invoices";
 import {
   PALETTE_LIMIT,
+  invoiceExactNumbers,
   invoiceSearchTerms,
   orderSessions,
   paletteTerm,
-  rankInvoices,
+  selectInvoices,
   sortClients,
 } from "./lib/paletteSearch";
 import type { CapabilityKey } from "./lib/pricing";
@@ -131,7 +132,7 @@ export const commandPalette = query({
     // ── Invoices: only with invoices.read ──
     let invoices: { _id: Id<"invoices">; number: string; clientName: string; status: string; amountCents: number }[] = [];
     if (invoicesOn) {
-      const [byNumber, ...byClient] = await Promise.all([
+      const [byNumber, byExact, ...byClient] = await Promise.all([
         Promise.all(
           invoiceSearchTerms(term).map((t) =>
             ctx.db
@@ -140,20 +141,29 @@ export const commandPalette = query({
               .take(PALETTE_LIMIT),
           ),
         ).then((arr) => arr.flat()),
+        Promise.all(
+          invoiceExactNumbers(term).map((n) =>
+            ctx.db
+              .query("invoices")
+              .withIndex("by_org_number", (i) => i.eq("orgId", orgId).eq("number", n))
+              .take(1),
+          ),
+        ).then((arr) => arr.flat()),
         ...followed.map((a) =>
           ctx.db.query("invoices").withIndex("by_artist", (i) => i.eq("artistId", a._id)).order("desc").take(PER_CLIENT),
         ),
       ]);
       const seen = new Set<Id<"invoices">>();
       const merged: Doc<"invoices">[] = [];
-      for (const inv of [...byNumber, ...byClient.flat()]) {
+      for (const inv of [...byExact, ...byNumber, ...byClient.flat()]) {
         if (inv.orgId !== orgId || seen.has(inv._id)) continue;
         seen.add(inv._id);
         merged.push(inv);
       }
       // Exact number, then prefix, then the rest (newest first), then the cap.
       // Ranking happens before the cap so INV-0042 is not pushed out by newer hits.
-      const capped = rankInvoices(merged, term).slice(0, PALETTE_LIMIT);
+      // A number query also drops rows that only matched the token `inv`.
+      const capped = selectInvoices(merged, term).slice(0, PALETTE_LIMIT);
       const missing = [...new Set(capped.map((i) => i.artistId).filter((id) => !nameOf.has(id)))];
       const fetched = await Promise.all(missing.map((id) => ctx.db.get(id)));
       for (const a of fetched) if (a && a.orgId === orgId) nameOf.set(a._id, a.name);
