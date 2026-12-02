@@ -6,6 +6,14 @@ import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api } from "./_generated/api";
 
+/** Loose bag for leak assertions: we only check for keys and a few known figures. */
+type Bag = {
+  title?: string;
+  artist?: { name?: string; lifetimeValueCents?: number } & Record<string, unknown>;
+  sessions?: Array<{ rateCents?: number; depositCents?: number; depositPaid?: boolean; amountPaidCents?: number } & Record<string, unknown>>;
+  syncs?: Array<{ feeCents?: number } & Record<string, unknown>>;
+} & Record<string, unknown>;
+
 const NO_MONEY = [
   ["engineer", "user_engineer"],
   ["assistant_engineer", "user_assistant"],
@@ -59,7 +67,7 @@ describe("L1 songs.get: no lifetime value, session money or sync fee without inv
       });
     });
 
-    const books = await owner.query(api.songs.get, { id: songId }) as Record<string, any>;
+    const books = await owner.query(api.songs.get, { id: songId }) as Bag;
     expect(books.artist.lifetimeValueCents).toBe(123400);
     expect(books.sessions[0].rateCents).toBe(40000);
     expect(books.sessions[0].depositCents).toBe(10000);
@@ -68,7 +76,7 @@ describe("L1 songs.get: no lifetime value, session money or sync fee without inv
     expect(books.syncs[0].feeCents).toBe(50000);
 
     const floor = as("user_engineer");
-    const out = await floor.query(api.songs.get, { id: songId }) as Record<string, any>;
+    const out = await floor.query(api.songs.get, { id: songId }) as Bag;
     expect(out.title).toBe("Intro");
     expect(out.artist.name).toBe("Nova Reign");
     expect("lifetimeValueCents" in out.artist).toBe(false);
@@ -78,7 +86,7 @@ describe("L1 songs.get: no lifetime value, session money or sync fee without inv
     expect("feeCents" in out.syncs[0]).toBe(false);
 
     await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
-    const mo = await as("user_manager").query(api.songs.get, { id: songId }) as Record<string, any>;
+    const mo = await as("user_manager").query(api.songs.get, { id: songId }) as Bag;
     expect("lifetimeValueCents" in mo.artist).toBe(false);
     expect("rateCents" in mo.sessions[0]).toBe(false);
     expect("feeCents" in mo.syncs[0]).toBe(false);
@@ -196,7 +204,7 @@ describe("L6 sessions.addGear: the floor answer has no addOnTotalCents", () => {
         currentValueCents: 90000, rentable: true, rentalPriceCents: 5000, quantity: 1, status: "available",
       }),
     );
-    const eng = (await as("user_engineer").mutation(api.sessions.addGear, { id: sessionId, equipmentId })) as Record<string, unknown>;
+    const eng = (await as("user_engineer").mutation(api.sessions.addGear, { id: sessionId, equipmentId })) as Bag;
     expect("rateCents" in eng).toBe(false);
     expect("addOnTotalCents" in eng).toBe(false);
     const row = await t.run(async (ctx) => ctx.db.get(sessionId));
@@ -210,7 +218,7 @@ describe("L6 sessions.addGear: the floor answer has no addOnTotalCents", () => {
           currentValueCents: 180000, rentable: true, rentalPriceCents: 7500, quantity: 1, status: "available",
         }),
       ),
-    })) as Record<string, unknown>;
+    })) as Bag;
     expect(books.addOnTotalCents).toBeTypeOf("number");
     expect(books.rateCents).toBeTypeOf("number");
   });

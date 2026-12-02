@@ -905,8 +905,10 @@ export async function applyReschedule(
  *  money. The write still happened; only the number is withheld. */
 async function floorView<T extends { rateCents?: number; addOnTotalCents?: number }>(ctx: MutationCtx, result: T): Promise<T> {
   if ((await currentMoneySight(ctx)).money) return result;
-  const { rateCents: _rate, addOnTotalCents: _total, ...rest } = result;
-  return rest as T;
+  const rest = { ...result };
+  delete rest.rateCents;
+  delete rest.addOnTotalCents;
+  return rest;
 }
 
 /** Move a session to a new window (drag-to-reschedule / manual edit). Gated
