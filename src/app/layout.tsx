@@ -74,16 +74,16 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 const SITE_URL = "https://studiopulse.tech";
-const SITE_TITLE = "Pulse: Recording Studio Management Software";
+const SITE_TITLE = "Pulse OS and the Pulse app for recording studios";
 // What a shared link says. The page <title> stays keyword-shaped for search;
 // the social card leads with the category line instead, and every shared link
 // resolves to studiopulse.tech.
-const SHARE_TITLE = "Pulse. The studio operating system.";
+const SHARE_TITLE = "Pulse OS and the Pulse app. The studio operating system.";
 // The entry price is derived, so a search result can never quote a number the
 // pricing section stopped charging. It sat at "$49/mo" for months after the
 // ladder moved.
 const SITE_DESCRIPTION =
-  "Recording studio management software with a built-in AI manager: online booking with deposits to your own Stripe (Pulse takes no cut), staff scheduling, inventory tracking, song splits and rights, and invoicing, all in one place. " +
+  "Pulse OS is the studio operating system for recording and music studios, with the Pulse app for iPhone. Online booking with deposits to your own Stripe (Pulse takes no cut), staff scheduling, inventory, song splits and rights, and invoicing, all in one place. 14-day trial, card required. Founding offer: " +
   `${fromPriceLabel()}.`;
 
 export const metadata: Metadata = {
@@ -93,14 +93,14 @@ export const metadata: Metadata = {
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
-  applicationName: "Pulse",
+  applicationName: "Pulse OS",
   // Installable-to-home-screen support on iOS (Next auto-links app/manifest.ts).
-  appleWebApp: { capable: true, title: "Pulse", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Pulse OS", statusBarStyle: "black-translucent" },
   icons: { apple: "/apple-touch-icon.png" },
   authors: [{ name: "Pulse" }],
   openGraph: {
     type: "website",
-    siteName: "Pulse",
+    siteName: "Pulse OS",
     url: SITE_URL,
     title: SHARE_TITLE,
     description: SITE_DESCRIPTION,

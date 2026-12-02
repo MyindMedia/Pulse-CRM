@@ -22,7 +22,7 @@ export function DownloadBlock({ compact = false }: { compact?: boolean }) {
         href={APP_STORE_URL}
         target="_blank"
         rel="noreferrer"
-        aria-label="Download My Studio Pulse on the App Store"
+        aria-label="Download the Pulse app on the App Store"
         className="inline-flex rounded-[0.6rem] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold"
       >
         {/* Apple ships the badge black-on-transparent; the white sheet is the
@@ -48,7 +48,7 @@ export function DownloadBlock({ compact = false }: { compact?: boolean }) {
             marginSize={0}
             bgColor="#ffffff"
             fgColor="#08080a"
-            title="App Store link for My Studio Pulse"
+            title="App Store link for the Pulse app"
           />
         </div>
         <p className="font-meta text-[0.625rem] uppercase leading-[1.6] tracking-[0.14em] text-slate">

@@ -25,6 +25,10 @@ describe("llms.txt", () => {
     for (const body of [llmsTxt(), llmsFullTxt()]) {
       expect(body).not.toMatch(/—/);
       expect(body).not.toMatch(/\bCRM\b/);
+      expect(body).not.toMatch(/My Studio Pulse/);
+      expect(body).not.toMatch(/recording studio management software/i);
+      expect(body).toContain("the Pulse app");
+      expect(body).toContain("Pulse OS");
     }
   });
 });

@@ -201,7 +201,11 @@ describe("/pricing page", () => {
 
   it("has keywords, a canonical and a social card", async () => {
     const { metadata } = await import("./page");
-    expect(metadata.keywords).toContain("recording studio management software");
+    expect(metadata.keywords).toContain("Pulse OS studio operating system");
+    expect(metadata.keywords).not.toContain("recording studio management software");
+    expect(String(metadata.title)).toContain("Pulse OS and the Pulse app");
+    expect(String(metadata.description)).toMatch(/14-day trial, card required/);
+    expect(String(metadata.description)).toMatch(/Founding offer:/);
     expect(metadata.alternates?.canonical).toBe("/pricing");
     expect(String(metadata.description)).toContain(formatUsd(PRICING.core.monthlyCents));
     const og = readFileSync(join(__dirname, "opengraph-image.tsx"), "utf8");
@@ -216,6 +220,70 @@ describe("/pricing page", () => {
     expect(read("src/components/marketing/hero.tsx")).toContain('href="/pricing"');
     expect(read("src/components/marketing/pricing.tsx")).toContain('href="/pricing"');
     expect(read("src/app/page.tsx")).toContain("SITE_KEYWORDS");
+  });
+});
+
+describe("naming, trial and founding-offer copy", () => {
+  it("names Pulse OS and the Pulse app, and uses founding offer language", async () => {
+    const { faqs, trialAnswer, planCards } = await import("./model");
+    const questions = faqs();
+    expect(questions.some((f) => f.q === "Is there a founding offer?")).toBe(true);
+    expect(questions.some((f) => f.q === "Is there a launch offer?")).toBe(false);
+    const offer = questions.find((f) => f.q === "Is there a founding offer?");
+    expect(offer?.a).toMatch(/The founding offer is /);
+    expect(offer?.a).toMatch(/the founding offer applies to monthly billing only/);
+    expect(offer?.a).not.toMatch(/launch offer/);
+    for (const c of planCards()) {
+      if (c.launchOffer) {
+        expect(c.launchOffer.startsWith("Founding offer:")).toBe(true);
+        expect(c.launchOffer).not.toMatch(/Launch offer/);
+      }
+    }
+    const trial = trialAnswer();
+    expect(trial).toMatch(/^Yes, 14 days on every plan\./);
+    expect(trial).toContain("A card is required to start a free trial.");
+    expect(trial).not.toMatch(/The beta is the only exception/);
+    expect(questions.some((f) => f.q === "What happens to my beta access?")).toBe(true);
+  });
+
+  it("forbids retired product names in visitor-visible marketing copy", () => {
+    const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+    const files = [
+      "src/app/layout.tsx",
+      "src/app/manifest.ts",
+      "src/app/pricing/page.tsx",
+      "src/app/pricing/model.ts",
+      "src/app/mobile/page.tsx",
+      "src/app/sign-up/[[...sign-up]]/page.tsx",
+      "src/app/preview/page.tsx",
+      "src/lib/llms.ts",
+      "src/components/marketing/hero.tsx",
+      "src/components/marketing/features.tsx",
+      "src/components/marketing/pricing.tsx",
+      "src/components/marketing/pricing-tiers.ts",
+      "src/components/marketing/structured-data.ts",
+      "src/components/marketing/mobile-app.tsx",
+      "src/components/marketing/download-block.tsx",
+      "src/components/marketing/studio-mockup.tsx",
+      "src/components/marketing/footer.tsx",
+      "src/components/marketing/subscribe-button.tsx",
+    ];
+    const banned = /Recording Studio Management Software|recording studio management software/;
+    const hits: string[] = [];
+    for (const f of files) {
+      read(f)
+        .split("\n")
+        .forEach((line, i) => {
+          if (banned.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`);
+          if (/\bCRM\b/.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`);
+          // "My Studio Pulse" may remain only as the App Store listing name
+          // (schema name / badge alt) until Lawrence confirms a change.
+          if (/My Studio Pulse/.test(line) && !/name:\s*"My Studio Pulse"/.test(line) && !/\balt=/.test(line)) {
+            hits.push(`${f}:${i + 1}: ${line.trim()}`);
+          }
+        });
+    }
+    expect(hits).toEqual([]);
   });
 });
 

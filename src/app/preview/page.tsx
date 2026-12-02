@@ -6,10 +6,11 @@ import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { KeyRound, Lock, ShieldCheck, PenLine, Sparkles, ArrowRight } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-/* The early-access preview.
+/* The invite-only preview.
 
    Three states: code, agreement, content. The content is fetched from the
    server only once the code has signed, so nothing unreleased is sitting in
@@ -88,7 +89,7 @@ function Shell({ children, wide }: { children: React.ReactNode; wide?: boolean }
       <div className={wide ? "mx-auto w-full max-w-2xl" : "mx-auto w-full max-w-md"}>
         <p className="font-meta text-[0.6875rem] uppercase tracking-[0.18em] text-gold">Pulse</p>
         <p className="mt-1 font-meta text-[0.6875rem] uppercase tracking-[0.12em] text-steel/70">
-          Early access preview
+          Invite-only preview
         </p>
         <div className="mt-7">{children}</div>
       </div>
@@ -116,7 +117,7 @@ function CodeForm({
         Enter your access code
       </h1>
       <p className="mt-2 text-sm leading-relaxed text-steel">
-        Pulse is not public yet. Your code came in your invite email, and it is yours alone.
+        This preview is invite-only. Your access code came in your invite email, and it is yours alone.
       </p>
       <input
         value={code}
@@ -133,7 +134,10 @@ function CodeForm({
         Continue
       </Button>
       <p className="mt-4 text-[0.7rem] leading-relaxed text-steel/60">
-        Do not have a code? Pulse is in a closed preview with a small group of studios.
+        Do not have a code?{" "}
+        <Link href="/pricing" className="text-gold hover:underline">
+          Start a 14-day trial of Pulse OS on the pricing page.
+        </Link>
       </p>
     </form>
   );
@@ -311,7 +315,7 @@ function PreviewContent({
         </header>
 
         {/* Pricing. A studio signing a year-long agreement is owed the number
-            it converts to, and the launch offer is only an offer if they hear
+            it converts to, and the founding offer is only an offer if they hear
             about it while it is open. */}
         <div className="mt-8 grid gap-2 sm:grid-cols-3">
           {data.tiers.map((t) => (

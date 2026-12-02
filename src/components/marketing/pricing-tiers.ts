@@ -6,13 +6,13 @@ import {
   earlyAdopterPriceCents,
   type TierKey,
 } from "@convex/lib/plans";
-import { formatUsd } from "@convex/lib/pricing";
+import { PRICING, formatUsd } from "@convex/lib/pricing";
 
 /* ============================================================
    The public price tiles, DERIVED from convex/lib/pricing.ts (through
    PLAN_LIMITS in convex/lib/plans.ts).
 
-   Name, price, tagline, checkout tier and the launch offer all come from
+   Name, price, tagline, checkout tier and the founding offer all come from
    the pricing config, and pricing-tiers.test.ts asserts it. The only thing
    written by hand here is the sales copy.
    ============================================================ */
@@ -57,17 +57,19 @@ export type MarketingTier = {
   tier: TierKey;
   name: string;
   tagline: string;
-  /** Headline price - the intro price while the launch offer is open. */
+  /** Headline price - the intro price while the founding offer is open. */
   price: string;
   cadence: string;
   /** "then $149/mo from month 4" - present only on an intro price, because
    *  quoting the offer without the step-up is how people feel tricked. */
   stepUp: string | null;
-  /** Badge copy for the launch offer, or null when it is closed. */
+  /** Badge copy for the founding offer, or null when it is closed. */
   introBadge: string | null;
   features: string[];
   featured: boolean;
   cta: string;
+  /** From PRICING. False on every tier today: multi-studio is not sold. */
+  unlimitedStudios: boolean;
 };
 
 /** The public price book as the landing page renders it, cheapest first. */
@@ -85,10 +87,11 @@ export function marketingTiers(): MarketingTier[] {
       stepUp: intro
         ? `then ${money(limits.priceCents)}/mo from month ${EARLY_ADOPTER_MONTHS + 1}`
         : null,
-      introBadge: intro ? `First ${EARLY_ADOPTER_MONTHS} months half price` : null,
+      introBadge: intro ? `Founding offer: first ${EARLY_ADOPTER_MONTHS} months half price` : null,
       features: HIGHLIGHTS[tier],
       featured: tier === FEATURED,
       cta: "Subscribe",
+      unlimitedStudios: PRICING[tier].unlimitedStudios,
     };
   });
 }

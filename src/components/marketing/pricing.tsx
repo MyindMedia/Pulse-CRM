@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "@untitledui/icons";
-import { PRICING, TIERS, formatUsd } from "@convex/lib/pricing";
+import { marketingTiers } from "./pricing-tiers";
 import { cn } from "@/lib/utils";
 import { Reveal } from "./reveal";
 import { GhostWord } from "./ghost-word";
@@ -15,7 +15,7 @@ export function Pricing() {
       <GhostWord word="PRICING" className="text-obsidian/[0.05]" />
       <div className="relative z-10 mx-auto max-w-6xl">
         <Reveal className="mx-auto max-w-2xl text-center">
-          <p className="chrome-meta text-slate">Recording studio management software pricing</p>
+          <p className="chrome-meta text-slate">Pulse OS pricing</p>
           <h2 className="chrome-display chrome-fill-dark mt-4 text-4xl leading-[1.05] sm:text-5xl">
             Three plans, <span className="not-italic text-gold-deep">no contract</span>
           </h2>
@@ -26,34 +26,39 @@ export function Pricing() {
         </Reveal>
 
         <ul className="mt-12 grid gap-5 md:grid-cols-3">
-          {TIERS.map((t, i) => {
-            const p = PRICING[t];
-            return (
-              <li key={t} className="h-full">
+          {marketingTiers().map((t, i) => (
+              <li key={t.tier} className="h-full">
                 <Reveal
                   delay={i * 90}
                   className={cn(
                     "flex h-full flex-col rounded-chrome bg-paper p-6",
-                    p.highlight ? "border-2 border-gold-deep shadow-gold-soft" : "border border-graphite/20",
+                    t.featured ? "border-2 border-gold-deep shadow-gold-soft" : "border border-graphite/20",
                   )}
                 >
-                  <h3 className="font-grotesk text-xl font-semibold text-obsidian">{p.name}</h3>
-                  <p className="font-grotesk mt-1.5 text-sm text-slate">{p.tagline}</p>
+                  {t.introBadge && (
+                    <p className="font-meta text-[0.625rem] uppercase tracking-[0.12em] text-gold-deep">
+                      {t.introBadge}
+                    </p>
+                  )}
+                  <h3 className="font-grotesk text-xl font-semibold text-obsidian">{t.name}</h3>
+                  <p className="font-grotesk mt-1.5 text-sm text-slate">{t.tagline}</p>
                   <p className="mt-5 flex items-baseline gap-1.5">
                     <span className="chrome-display chrome-fill-dark text-5xl leading-[1.1]">
-                      {formatUsd(p.monthlyCents)}
+                      {t.price}
                     </span>
-                    <span className="font-meta text-xs text-slate">a month</span>
+                    <span className="font-meta text-xs text-slate">{t.cadence}</span>
                   </p>
-                  {p.unlimitedStudios && (
+                  {t.stepUp && (
+                    <p className="font-grotesk mt-2 text-sm text-slate">{t.stepUp}</p>
+                  )}
+                  {t.unlimitedStudios && (
                     <p className="font-grotesk mt-2 text-sm font-medium text-gold-deep">
                       Unlimited studios, one flat price
                     </p>
                   )}
                 </Reveal>
               </li>
-            );
-          })}
+          ))}
         </ul>
 
         <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
