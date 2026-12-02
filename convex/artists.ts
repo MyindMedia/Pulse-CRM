@@ -2,11 +2,17 @@ import { query } from "./_generated/server";
 import { stampContact } from "./lib/agentAutoSend";
 import { mutation } from "./functions";
 import { v } from "convex/values";
-import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { resolveViewer } from "./lib/access";
+import { currentOrgWithCapability, DEMO_ORG } from "./lib/tenant";
 import { normalizeEmail } from "./lib/emailKey";
 
-import { redactMoney, redactEach } from "./lib/money";
+import { moneySight, redactMoney, redactEach } from "./lib/money";
 import { isClient } from "./lib/catalogArtists";
+import {
+  canSeeWalkInContacts,
+  excludeWalkInContacts,
+  isWalkInClient,
+} from "./lib/visitorContacts";
 const artistTypeV = v.union(
   v.literal("artist"),
   v.literal("producer"),
@@ -20,7 +26,8 @@ const statusV = v.union(v.literal("lead"), v.literal("active"), v.literal("dorma
 export const list = query({
   args: { status: v.optional(statusV), search: v.optional(v.string()) },
   handler: async (ctx, { status, search }) => {
-    const orgId = await currentOrg(ctx);
+    const viewer = await resolveViewer(ctx);
+    const orgId = viewer.orgId ?? DEMO_ORG;
     let rows;
     if (search && search.trim()) {
       rows = await ctx.db
@@ -38,8 +45,8 @@ export const list = query({
         .withIndex("by_org", (q) => q.eq("orgId", orgId))
         .collect();
     }
-    rows = rows.filter(isClient);
-    const sight = await currentMoneySight(ctx);
+    rows = excludeWalkInContacts(rows.filter(isClient), viewer.capabilities);
+    const sight = moneySight(viewer.capabilities);
     // Ranked by what a client is worth only for someone allowed to know it.
     const ordered = sight.money
       ? rows.sort((a, b) => b.lifetimeValueCents - a.lifetimeValueCents)
@@ -51,13 +58,13 @@ export const list = query({
 export const roster = query({
   args: {},
   handler: async (ctx) => {
-    const orgId = await currentOrg(ctx);
+    const viewer = await resolveViewer(ctx);
+    const orgId = viewer.orgId ?? DEMO_ORG;
     const rows = await ctx.db
       .query("artists")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .collect();
-    return rows
-      .filter(isClient)
+    return excludeWalkInContacts(rows.filter(isClient), viewer.capabilities)
       .map((r) => ({ _id: r._id, name: r.name, type: r.type, avatarColor: r.avatarColor }))
       .sort((a, b) => a.name.localeCompare(b.name));
   },
@@ -66,9 +73,13 @@ export const roster = query({
 export const get = query({
   args: { id: v.id("artists") },
   handler: async (ctx, { id }) => {
-    const orgId = await currentOrg(ctx);
+    const viewer = await resolveViewer(ctx);
+    const orgId = viewer.orgId ?? DEMO_ORG;
     const artist = await ctx.db.get(id);
     if (!artist || artist.orgId !== orgId) return null;
+    // Same as a missing contact: do not leak that a walk-in exists, and
+    // do not return their name, email or phone.
+    if (!canSeeWalkInContacts(viewer.capabilities) && isWalkInClient(artist)) return null;
 
     const [songs, sessions, invoices] = await Promise.all([
       ctx.db.query("songs").withIndex("by_org_artist", (q) => q.eq("orgId", orgId).eq("artistId", id)).collect(),
@@ -80,7 +91,7 @@ export const get = query({
       .filter((i) => i.status === "sent" || i.status === "viewed" || i.status === "overdue")
       .reduce((s, i) => s + i.amountCents, 0);
 
-    const sight = await currentMoneySight(ctx);
+    const sight = moneySight(viewer.capabilities);
     // Invoices and the balance belong to whoever may see money. Everyone else
     // gets the relationship: the songs and the sessions, without their figures.
     if (!sight.money) {
@@ -99,8 +110,12 @@ export const get = query({
 export const counts = query({
   args: {},
   handler: async (ctx) => {
-    const orgId = await currentOrg(ctx);
-    const rows = (await ctx.db.query("artists").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).filter(isClient);
+    const viewer = await resolveViewer(ctx);
+    const orgId = viewer.orgId ?? DEMO_ORG;
+    const rows = excludeWalkInContacts(
+      (await ctx.db.query("artists").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()).filter(isClient),
+      viewer.capabilities,
+    );
     return {
       total: rows.length,
       lead: rows.filter((r) => r.status === "lead").length,

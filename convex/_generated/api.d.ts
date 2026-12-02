@@ -266,6 +266,7 @@ import type * as lib_trialCheckout from "../lib/trialCheckout.js";
 import type * as lib_typesafe from "../lib/typesafe.js";
 import type * as lib_tz from "../lib/tz.js";
 import type * as lib_usTaxRates from "../lib/usTaxRates.js";
+import type * as lib_visitorContacts from "../lib/visitorContacts.js";
 import type * as lib_zuopsSms from "../lib/zuopsSms.js";
 import type * as licensing from "../licensing.js";
 import type * as mail from "../mail.js";
@@ -689,6 +690,7 @@ declare const fullApi: ApiFromModules<{
   "lib/typesafe": typeof lib_typesafe;
   "lib/tz": typeof lib_tz;
   "lib/usTaxRates": typeof lib_usTaxRates;
+  "lib/visitorContacts": typeof lib_visitorContacts;
   "lib/zuopsSms": typeof lib_zuopsSms;
   licensing: typeof licensing;
   mail: typeof mail;
