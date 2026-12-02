@@ -152,7 +152,7 @@ async function requireOwner(ctx: MutationCtx, orgId: string, message: string) {
 }
 
 const OWNER_ONLY_AFTER_SIGNING =
-  "Someone has already signed this split sheet. Only the studio owner can change a contributor's email or share, clear the signatures or unmark the sheet now.";
+  "Only the studio owner can change a contributor's email or share, clear the signatures, or unmark the sheet once someone has already signed.";
 
 function notSignedError(contributors: SplitContributor[]) {
   const waiting = contributors.filter((c) => !signedByPerson(c)).map((c) => c.name.trim() || "Unnamed contributor");

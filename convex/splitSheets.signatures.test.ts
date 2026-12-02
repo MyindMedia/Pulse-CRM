@@ -222,7 +222,13 @@ describe("H5 split sheet signatures", () => {
     const redirect = two().map((c, i) => ({ ...c, fromIndex: i, email: i === 0 ? "producer@x.com" : c.email }));
     await expect(
       as("u_mgr").mutation(api.splitSheets.upsert, { songId, contributors: redirect }),
-    ).rejects.toMatchObject({ data: { code: "CAPABILITY_DENIED" } });
+    ).rejects.toMatchObject({
+      data: {
+        code: "CAPABILITY_DENIED",
+        message:
+          "Only the studio owner can change a contributor's email or share, clear the signatures, or unmark the sheet once someone has already signed.",
+      },
+    });
     await expect(
       as("u_mgr").mutation(api.splitSheets.upsert, { songId, contributors: two(60).map((c, i) => ({ ...c, fromIndex: i })) }),
     ).rejects.toMatchObject({ data: { code: "CAPABILITY_DENIED" } });

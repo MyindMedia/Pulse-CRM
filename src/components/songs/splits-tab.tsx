@@ -18,6 +18,7 @@ import { useCapabilities } from "@/lib/use-capabilities";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/errors";
+import { signedOn } from "@/components/songs/signed-on";
 
 /** Mirrors validEmail in convex/lib/emailKey.ts: the signing link goes here. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -39,15 +40,13 @@ type Contributor = {
 
 type SplitStatus = "draft" | "sent" | "fully_executed" | "marked_by_studio";
 
-const SPLIT_STATUS: Record<SplitStatus, { label: string; tone: "neutral" | "info" | "positive" | "gold" }> = {
+const SPLIT_STATUS: Record<SplitStatus, { label: string; tone: "neutral" | "info" | "positive" }> = {
   draft: { label: "Draft", tone: "neutral" },
   sent: { label: "Sent", tone: "info" },
   fully_executed: { label: "Signed by everyone", tone: "positive" },
-  marked_by_studio: { label: "Marked signed by studio", tone: "gold" },
+  // Neutral, same tone as the /splits list, not gold.
+  marked_by_studio: { label: "Marked signed by studio", tone: "neutral" },
 };
-
-const signedOn = (ms: number) =>
-  new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 function emptyContributor(): Contributor {
   return {
@@ -65,6 +64,7 @@ function emptyContributor(): Contributor {
 
 export function SplitsTab({ songId }: { songId: Id<"songs"> }) {
   const split = useQuery(api.splitSheets.forSong, { songId });
+  const org = useQuery(api.orgs.current);
   const upsert = useMutation(api.splitSheets.upsert);
   const issueSigning = useMutation(api.splitSignatures.issue);
   const markOutside = useMutation(api.splitSheets.markSignedOutsidePulse);
@@ -160,7 +160,7 @@ export function SplitsTab({ songId }: { songId: Id<"songs"> }) {
       toast.success("Split sheet saved.");
       setRows(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save the split sheet.");
+      toast.error(errorMessage(err, "Could not save the split sheet."));
     } finally {
       setSaving(false);
     }
@@ -316,13 +316,19 @@ export function SplitsTab({ songId }: { songId: Id<"songs"> }) {
                     type="email"
                     required={c.signedBy === null}
                     invalid={c.signedBy === null && !EMAIL_RE.test((c.email ?? "").trim())}
+                    disabled={!isOwner && anySignature}
+                    hint={
+                      !isOwner && anySignature
+                        ? "Only the studio owner can change a contributor's email once someone has signed."
+                        : undefined
+                    }
                   />
                   <div className="flex items-center justify-between gap-2 pt-5">
                     {/* Read-only: only the person's own signing link signs. */}
                     {c.signedBy === "person" && c.signedAt ? (
-                      <Badge tone="positive">Signed on {signedOn(c.signedAt)}</Badge>
+                      <Badge tone="positive">Signed on {signedOn(c.signedAt, org?.timezone)}</Badge>
                     ) : c.signedBy === "studio" ? (
-                      <Badge tone="gold">Marked signed by studio</Badge>
+                      <Badge tone="neutral">Marked signed by studio</Badge>
                     ) : (
                       <span className="text-xs text-steel/70">Not signed yet</span>
                     )}
@@ -345,14 +351,14 @@ export function SplitsTab({ songId }: { songId: Id<"songs"> }) {
               Changing a name, role or share, or adding or removing someone, clears the signatures
               and everyone signs again. Changing someone&rsquo;s email clears their signature and they sign
               again from the new address. Once anyone has signed, only the studio owner can change an
-              email or a share, clear the signatures or unmark the sheet. Fixing a PRO or IPI keeps
+              email or a share, clear the signatures, or unmark the sheet. Fixing a PRO or IPI keeps
               every signature.
             </p>
           )}
           {split?.marked && (
             <p className="text-xs text-steel/80">
               Marked signed outside Pulse{split.marked.by ? ` by ${split.marked.by}` : ""}
-              {split.marked.at ? ` on ${signedOn(split.marked.at)}` : ""}: {split.marked.note}
+              {split.marked.at ? ` on ${signedOn(split.marked.at, org?.timezone)}` : ""}: {split.marked.note}
             </p>
           )}
 
@@ -473,6 +479,8 @@ function LabelledInput({
   type,
   required,
   invalid,
+  disabled,
+  hint,
 }: {
   label: string;
   value: string;
@@ -482,6 +490,8 @@ function LabelledInput({
   type?: "text" | "email";
   required?: boolean;
   invalid?: boolean;
+  disabled?: boolean;
+  hint?: string;
 }) {
   return (
     <label className="block space-y-1">
@@ -495,9 +505,11 @@ function LabelledInput({
         inputMode={inputMode}
         type={type}
         required={required}
+        disabled={disabled}
         aria-invalid={invalid || undefined}
         className={cn("h-9", invalid && "border-critical/70")}
       />
+      {hint && <p className="text-[0.6875rem] text-steel/70">{hint}</p>}
     </label>
   );
 }
