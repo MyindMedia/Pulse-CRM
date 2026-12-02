@@ -484,3 +484,21 @@ describe("N2 songs.aiActivity: insights and artifact summaries go through redact
     expect(floor.artifacts.some((r: { summary: string }) => /\$\d/.test(r.summary))).toBe(false);
   });
 });
+
+describe("N3 payroll.getSchedule: no throw for staff without insights.read", () => {
+  it("returns null for the floor instead of throwing, and still returns the schedule for the owner", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const org = (await ctx.db.query("orgs").withIndex("by_org", (q) => q.eq("orgId", "pulse-demo")).first())!;
+      await ctx.db.patch(org._id, { payrollSchedule: "monthly", payrollAnchorDate: "2026-06-29" });
+    });
+    const books = await owner.query(api.payroll.getSchedule, {});
+    expect(books).toEqual({ schedule: "monthly", anchorDate: "2026-06-29" });
+
+    const floor = await as("user_engineer").query(api.payroll.getSchedule, {});
+    expect(floor).toBeNull();
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    expect(await as("user_manager").query(api.payroll.getSchedule, {})).toBeNull();
+  });
+});
