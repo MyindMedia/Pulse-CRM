@@ -1635,7 +1635,9 @@ export default defineSchema({
     .index("by_org_status", ["orgId", "status"])
     .index("by_org_start", ["orgId", "startTime"])
     .index("by_song", ["songId"])
-    .index("by_artist", ["artistId"]),
+    .index("by_artist", ["artistId"])
+    // The command palette (search.commandPalette) looks a booking up by title.
+    .searchIndex("search_title", { searchField: "title", filterFields: ["orgId"] }),
 
   // Staff-only notes on one booking, newest first in the session modal. Never
   // sent to the client and never on a public page. The author is the signed-in
@@ -1909,7 +1911,9 @@ export default defineSchema({
     .index("by_org", ["orgId"])
     .index("by_org_status", ["orgId", "status"])
     .index("by_org_paidAt", ["orgId", "paidAt"])
-    .index("by_artist", ["artistId"]),
+    .index("by_artist", ["artistId"])
+    // The command palette looks an invoice up by its number (INV-0042).
+    .searchIndex("search_number", { searchField: "number", filterFields: ["orgId"] }),
 
   // ── Reusable invoice fee templates - flat one-off charges (mix/master
   //    per song, annual maintenance, etc.) a studio can quick-add to an
