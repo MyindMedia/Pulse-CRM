@@ -63,7 +63,11 @@ export default function VisitorsPage() {
   // Interns don't hold visitors.read (owner decision, H210-R2-04); the server
   // refuses them too, so this only spares them a page of errors.
   return (
-    <CapabilityGuard cap="visitors.read" title="The visitor log is for front-desk staff">
+    <CapabilityGuard
+      cap="visitors.read"
+      title="The visitor log is for every staff role except intern"
+      description="Interns can't open this page. If you need access, ask an owner or manager to update your role."
+    >
       <VisitorsView />
     </CapabilityGuard>
   );
