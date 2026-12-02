@@ -397,7 +397,6 @@ export function Hero() {
                 <span className="sr-only">Pulse</span>
                 <picture style={{ display: "contents" }}>
                   <source type="image/webp" srcSet="/pulse-logo-main.webp" />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/pulse-logo-main.png"
                     alt=""
