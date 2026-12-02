@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
 import type { Id } from "./_generated/dataModel";
 
 describe("artists", () => {
@@ -175,11 +174,11 @@ describe("walk-in contacts stay off intern Clients queries", () => {
     expect(leakBlob(internSnap.docs)).not.toContain("Ray Walkin");
     expect(leakBlob(internSnap.docs)).not.toContain("raywalkin@example.com");
     expect(leakBlob(internSnap.docs)).not.toContain("555-0101");
-    expect(internSnap.docs.map((d: Doc<"artists">) => d.name).sort()).toEqual(["Booked Client", "Sky Line"]);
+    expect(internSnap.docs.map((d) => d.name).sort()).toEqual(["Booked Client", "Sky Line"]);
 
     const ownerSnap = await owner().query(api.sync.snapshot, { table: "artists" });
-    const ray = ownerSnap.docs.find((d: Doc<"artists">) => d._id === walkIn);
-    expect(contacts(ray)).toEqual({
+    const ray = ownerSnap.docs.find((d) => d._id === walkIn);
+    expect(contacts(ray as { name?: string; email?: string; phone?: string } | undefined)).toEqual({
       name: "Ray Walkin", email: "raywalkin@example.com", phone: "555-0101",
     });
   });
