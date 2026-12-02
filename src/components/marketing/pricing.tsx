@@ -51,6 +51,11 @@ export function Pricing() {
                   {t.stepUp && (
                     <p className="font-grotesk mt-2 text-sm text-slate">{t.stepUp}</p>
                   )}
+                  {t.unlimitedStudios && (
+                    <p className="font-grotesk mt-2 text-sm font-medium text-gold-deep">
+                      Unlimited studios, one flat price
+                    </p>
+                  )}
                 </Reveal>
               </li>
           ))}

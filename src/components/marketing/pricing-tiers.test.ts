@@ -5,7 +5,7 @@ import {
   earlyAdopterApplies,
   earlyAdopterPriceCents,
 } from "@convex/lib/plans";
-import { formatUsd } from "@convex/lib/pricing";
+import { PRICING, formatUsd } from "@convex/lib/pricing";
 import { marketingTiers, fromPriceLabel } from "./pricing-tiers";
 
 /* The public price tiles were hand-typed for months and every field drifted.
@@ -50,6 +50,12 @@ describe("the public price tiles", () => {
         expect(t.stepUp).toBeNull();
         expect(t.price).toBe(money(PLAN_LIMITS[t.tier].priceCents));
       }
+    }
+  });
+
+  it("carries the config's unlimitedStudios flag, so the Max line is not dropped", () => {
+    for (const t of tiers) {
+      expect(t.unlimitedStudios).toBe(PRICING[t.tier].unlimitedStudios);
     }
   });
 

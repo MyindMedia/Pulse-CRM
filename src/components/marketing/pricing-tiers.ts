@@ -6,7 +6,7 @@ import {
   earlyAdopterPriceCents,
   type TierKey,
 } from "@convex/lib/plans";
-import { formatUsd } from "@convex/lib/pricing";
+import { PRICING, formatUsd } from "@convex/lib/pricing";
 
 /* ============================================================
    The public price tiles, DERIVED from convex/lib/pricing.ts (through
@@ -68,6 +68,8 @@ export type MarketingTier = {
   features: string[];
   featured: boolean;
   cta: string;
+  /** From PRICING. False on every tier today: multi-studio is not sold. */
+  unlimitedStudios: boolean;
 };
 
 /** The public price book as the landing page renders it, cheapest first. */
@@ -89,6 +91,7 @@ export function marketingTiers(): MarketingTier[] {
       features: HIGHLIGHTS[tier],
       featured: tier === FEATURED,
       cta: "Subscribe",
+      unlimitedStudios: PRICING[tier].unlimitedStudios,
     };
   });
 }
