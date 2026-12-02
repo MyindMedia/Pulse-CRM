@@ -249,3 +249,316 @@ describe("L7 royalties: a manager with money off is refused, even though the rol
     expect(await as("u_owner").query(api.royalties.statements, {})).toEqual([]);
   });
 });
+
+describe("L8 insights.open and agent.listInsights: no dollar figures without invoices.read", () => {
+  it("drops money-kind and money-bearing insight prose for the floor, and keeps floor-safe rows", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const row = (kind: "recap" | "reengage" | "revenue" | "risk" | "opportunity", title: string, body: string) =>
+        ctx.db.insert("insights", {
+          orgId: "pulse-demo", kind, title, body, status: "new", severity: "info",
+        });
+      await row("opportunity", "Dana Whitfield shortlisted the topline at a $15k fee", "Follow up this week.");
+      await row("revenue", "Revenue is ahead of the monthly goal", "Keep the rooms booked.");
+      await row("risk", "Comp leakage: $8,000 given away", "Review comps.");
+      await row("recap", "Session notes from yesterday", "The band wanted more guitar.");
+      await ctx.db.insert("agentInsights", {
+        orgId: "pulse-demo",
+        title: "A $15k sync fee is moving",
+        explanation: "Dana shortlisted the topline.",
+        severity: "opportunity",
+        status: "active",
+        createdAt: Date.now(),
+      });
+      await ctx.db.insert("agentInsights", {
+        orgId: "pulse-demo",
+        title: "The mix notes are ready to send",
+        explanation: "Nothing about money in this one.",
+        severity: "info",
+        status: "active",
+        createdAt: Date.now(),
+      });
+    });
+
+    const ownerOpen = await owner.query(api.insights.open, {});
+    expect(ownerOpen.some((r: { title: string }) => r.title.includes("$15k"))).toBe(true);
+    expect(ownerOpen.some((r: { kind: string }) => r.kind === "revenue")).toBe(true);
+    const ownerAgent = await owner.query(api.agent.listInsights, {});
+    expect(ownerAgent.some((r: { title: string }) => r.title.includes("$15k"))).toBe(true);
+
+    const floor = as("user_engineer");
+    const open = await floor.query(api.insights.open, {});
+    expect(open.some((r: { title: string }) => r.title === "Session notes from yesterday")).toBe(true);
+    expect(JSON.stringify(open)).not.toMatch(/\$\d/);
+    expect(open.some((r: { kind: string }) => r.kind === "revenue")).toBe(false);
+    const listed = await floor.query(api.agent.listInsights, {});
+    expect(listed.some((r: { title: string }) => r.title === "The mix notes are ready to send")).toBe(true);
+    expect(JSON.stringify(listed)).not.toMatch(/\$\d/);
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    expect(JSON.stringify(await as("user_manager").query(api.insights.open, {}))).not.toMatch(/\$\d/);
+  });
+});
+
+describe("L9 marketing/results.perPost: revenue is invoices.read, not just marketing.read", () => {
+  it("keeps clicks and bookings for an engineer, and drops revenueCents", async () => {
+    const { t, as, owner } = await studio();
+    const now = Date.now();
+    const postId = await t.run(async (ctx) => {
+      const post = await ctx.db.insert("socialPosts", {
+        orgId: "pulse-demo", template: "rate_promo", status: "published", caption: "Book this week",
+        media: [], accountIds: [], scheduledFor: now - 2 * 86_400_000, timezone: "UTC", ghlType: "post",
+        submittedBy: "user_owner", createdAt: now, updatedAt: now, publishedAt: now - 2 * 86_400_000,
+      });
+      await ctx.db.insert("bookingVisits", {
+        orgId: "pulse-demo", visitorKey: "v1", step: "page", day: "2026-11-28",
+        createdAt: now - 86_400_000, postId: post,
+      } as never);
+      await ctx.db.insert("bookingVisits", {
+        orgId: "pulse-demo", visitorKey: "v2", step: "booked", day: "2026-11-29",
+        createdAt: now - 86_400_000, postId: post, amountCents: 40000,
+      } as never);
+      return post;
+    });
+    const range = { from: now - 30 * 86_400_000, to: now + 86_400_000 };
+    const books = (await owner.query(api.marketing.results.perPost, range)).find((r) => r.postId === postId);
+    expect(books?.clicks).toBe(1);
+    expect(books?.bookings).toBe(1);
+    expect(books?.revenueCents).toBe(40000);
+
+    const floor = (await as("user_engineer").query(api.marketing.results.perPost, range)).find((r) => r.postId === postId);
+    expect(floor?.clicks).toBe(1);
+    expect(floor?.bookings).toBe(1);
+    expect(floor && "revenueCents" in floor).toBe(false);
+  });
+});
+
+describe("L10 payouts.settings: point value is insights.read (the books)", () => {
+  it("omits pointValueCents for staff without the books, and keeps autoPayouts", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const org = (await ctx.db.query("orgs").withIndex("by_org", (q) => q.eq("orgId", "pulse-demo")).first())!;
+      await ctx.db.patch(org._id, { autoPayouts: true, pointValueCents: 5000 });
+    });
+    const books = await owner.query(api.payouts.settings, {});
+    expect(books.autoPayouts).toBe(true);
+    expect(books.pointValueCents).toBe(5000);
+
+    const floor = await as("user_engineer").query(api.payouts.settings, {});
+    expect(floor.autoPayouts).toBe(true);
+    expect("pointValueCents" in floor).toBe(false);
+
+    // A pay figure belongs to insights.read (the books), not invoices.read alone.
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    const mo = await as("user_manager").query(api.payouts.settings, {});
+    expect("pointValueCents" in mo).toBe(false);
+  });
+});
+
+describe("mentionsMoney: amounts written without a leading $", () => {
+  it("catches k/m fees, currency codes, dollars, trailing symbols and fullwidth, and ignores plain numbers", async () => {
+    const { mentionsMoney } = await import("./lib/money");
+    expect(mentionsMoney("$15k fee")).toBe(true);
+    expect(mentionsMoney("shortlisted the topline at a 15k fee")).toBe(true);
+    expect(mentionsMoney("a 1.5m deal")).toBe(true);
+    expect(mentionsMoney("USD 1200")).toBe(true);
+    expect(mentionsMoney("1200 usd")).toBe(true);
+    expect(mentionsMoney("1,200 dollars")).toBe(true);
+    expect(mentionsMoney("15 €")).toBe(true);
+    expect(mentionsMoney("＄15")).toBe(true);
+    expect(mentionsMoney("2,000 bucks")).toBe(true);
+    expect(mentionsMoney("US$1200")).toBe(true);
+    expect(mentionsMoney("US $1200")).toBe(true);
+    expect(mentionsMoney("fifteen thousand dollars")).toBe(true);
+    expect(mentionsMoney("day rate of 500")).toBe(true);
+    expect(mentionsMoney("hourly rate of 75")).toBe(true);
+    expect(mentionsMoney("session rate 450")).toBe(true);
+
+    expect(mentionsMoney("15 takes")).toBe(false);
+    expect(mentionsMoney("BPM 120")).toBe(false);
+    expect(mentionsMoney("cents")).toBe(false);
+    expect(mentionsMoney("paid")).toBe(false);
+    expect(mentionsMoney("rate")).toBe(false);
+    expect(mentionsMoney("deposit")).toBe(false);
+    expect(mentionsMoney("USD")).toBe(false);
+    expect(mentionsMoney("$ per hour")).toBe(false);
+    // "rate" is only money next to a money cue, not a sample/bit/frame rate.
+    expect(mentionsMoney("sample rate of 48k")).toBe(false);
+    expect(mentionsMoney("rate of 48k")).toBe(false);
+    expect(mentionsMoney("bit rate of 320k")).toBe(false);
+    expect(mentionsMoney("frame rate of 24k")).toBe(false);
+    expect(mentionsMoney("tell us 1200 people showed up")).toBe(false);
+    expect(mentionsMoney("tell US 1200 people")).toBe(false);
+    expect(mentionsMoney("US 1200")).toBe(false);
+    expect(mentionsMoney("dollars are tight this month")).toBe(false);
+  });
+});
+
+describe("N1 agent.listApprovals: no invoice or money-bearing approvals without invoices.read", () => {
+  it("filters money approvals for the floor and keeps job-relevant non-money ones", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const row = (
+        actionType: "create_invoice" | "update_invoice" | "schedule_session" | "send_email" | "deliver_files",
+        title: string,
+        explanation: string,
+        proposedPayload: Record<string, unknown>,
+      ) =>
+        ctx.db.insert("agentApprovals", {
+          orgId: "pulse-demo",
+          actionType,
+          title,
+          explanation,
+          proposedPayload,
+          riskLevel: "medium",
+          status: "pending",
+          createdAt: Date.now(),
+        });
+      await row("create_invoice", "Invoice Nova $4,200", "Bill $4,200 balance", { amountCents: 420000 });
+      await row("update_invoice", "Update the Nova invoice", "Adjust the remaining balance", { amountCents: 150000 });
+      await row("send_email", "Bill the remaining balance", "Send the invoice email for $4,200", { to: "nova@x.com", subject: "Invoice", body: "Please pay $4,200" });
+      await row("schedule_session", "Lock in Thursday mix", "Confirm the room and time.", { startTime: Date.now() + 86_400_000 });
+      await row("deliver_files", "Send the stems", "The mix is ready.", { files: ["stems.zip"] });
+    });
+
+    const books = await owner.query(api.agent.listApprovals, {});
+    expect(books.some((r: { title: string }) => r.title.includes("Invoice Nova"))).toBe(true);
+    expect(books.some((r: { proposedPayload?: { amountCents?: number } }) => r.proposedPayload?.amountCents === 420000)).toBe(true);
+    expect(books.some((r: { title: string }) => r.title === "Lock in Thursday mix")).toBe(true);
+
+    const floor = await as("user_engineer").query(api.agent.listApprovals, {});
+    expect(floor.some((r: { title: string }) => r.title === "Lock in Thursday mix")).toBe(true);
+    expect(floor.some((r: { title: string }) => r.title === "Send the stems")).toBe(true);
+    expect(floor.some((r: { actionType: string }) => r.actionType === "create_invoice" || r.actionType === "update_invoice")).toBe(false);
+    expect(JSON.stringify(floor)).not.toMatch(/\$\d/);
+    expect(floor.some((r: { proposedPayload?: { amountCents?: number } }) => "amountCents" in (r.proposedPayload ?? {}))).toBe(false);
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    const mo = await as("user_manager").query(api.agent.listApprovals, {});
+    expect(mo.some((r: { actionType: string }) => r.actionType === "create_invoice")).toBe(false);
+    expect(mo.some((r: { title: string }) => r.title === "Lock in Thursday mix")).toBe(true);
+  });
+});
+
+describe("N2 songs.aiActivity: insights and artifact summaries go through redactInsights", () => {
+  it("drops money-bearing song insights and artifact summaries for the floor", async () => {
+    const { t, as, owner, sessionId, artistId } = await studio();
+    const songId = await owner.mutation(api.songs.create, { title: "Topline", artistId, kind: "single" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(sessionId, { songId });
+      await ctx.db.insert("insights", {
+        orgId: "pulse-demo",
+        kind: "opportunity",
+        title: "Quoted $15k fee on this song",
+        body: "Dana is waiting on a reply.",
+        entityType: "song",
+        entityId: songId as string,
+        status: "new",
+        severity: "opportunity",
+      });
+      await ctx.db.insert("insights", {
+        orgId: "pulse-demo",
+        kind: "recap",
+        title: "Mix notes from Tuesday",
+        body: "They wanted more guitar in the chorus.",
+        entityType: "song",
+        entityId: songId as string,
+        status: "new",
+        severity: "info",
+      });
+      await ctx.db.insert("aiArtifacts", {
+        orgId: "pulse-demo",
+        kind: "weekly_briefing",
+        title: "This week's briefing",
+        summary: "Revenue $42,000 this week, 3 overdue invoices",
+        source: "fallback",
+        status: "ready",
+        generatedAt: Date.now(),
+      });
+      await ctx.db.insert("aiArtifacts", {
+        orgId: "pulse-demo",
+        kind: "session_recap",
+        sessionId,
+        title: "Tuesday recap",
+        summary: "Tracked vocals and marked the punch list.",
+        source: "fallback",
+        status: "ready",
+        generatedAt: Date.now(),
+      });
+    });
+
+    const books = await owner.query(api.songs.aiActivity, { songId });
+    expect(books.insights.some((r: { title: string }) => r.title.includes("$15k"))).toBe(true);
+    expect(books.artifacts.some((r: { summary: string }) => r.summary.includes("$42,000"))).toBe(true);
+    expect(books.insights.some((r: { title: string }) => r.title === "Mix notes from Tuesday")).toBe(true);
+
+    const floor = await as("user_engineer").query(api.songs.aiActivity, { songId });
+    expect(floor.insights.some((r: { title: string }) => r.title === "Mix notes from Tuesday")).toBe(true);
+    expect(floor.artifacts.some((r: { title: string }) => r.title === "Tuesday recap")).toBe(true);
+    expect(JSON.stringify(floor)).not.toMatch(/\$\d/);
+    expect(floor.insights.some((r: { title: string }) => r.title.includes("$15k"))).toBe(false);
+    expect(floor.artifacts.some((r: { summary: string }) => /\$\d/.test(r.summary))).toBe(false);
+  });
+});
+
+describe("N3 payroll.getSchedule: no throw for staff without insights.read", () => {
+  it("returns null for the floor instead of throwing, and still returns the schedule for the owner", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const org = (await ctx.db.query("orgs").withIndex("by_org", (q) => q.eq("orgId", "pulse-demo")).first())!;
+      await ctx.db.patch(org._id, { payrollSchedule: "monthly", payrollAnchorDate: "2026-06-29" });
+    });
+    const books = await owner.query(api.payroll.getSchedule, {});
+    expect(books).toEqual({ schedule: "monthly", anchorDate: "2026-06-29" });
+
+    const floor = await as("user_engineer").query(api.payroll.getSchedule, {});
+    expect(floor).toBeNull();
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    expect(await as("user_manager").query(api.payroll.getSchedule, {})).toBeNull();
+  });
+});
+
+describe("manager with money off cannot approve or reject a hidden invoice", () => {
+  it("refuses approveRequest and rejectRequest with CAPABILITY_DENIED, and leaves the row pending", async () => {
+    const { t, as, owner } = await studio();
+    const { invoiceId, sessionId } = await t.run(async (ctx) => {
+      const invoiceId = await ctx.db.insert("agentApprovals", {
+        orgId: "pulse-demo",
+        actionType: "create_invoice",
+        title: "Invoice Nova $4,200",
+        explanation: "Bill $4,200 balance",
+        proposedPayload: { amountCents: 420000 },
+        riskLevel: "medium",
+        status: "pending",
+        createdAt: Date.now(),
+      });
+      const sessionId = await ctx.db.insert("agentApprovals", {
+        orgId: "pulse-demo",
+        actionType: "schedule_session",
+        title: "Lock in Thursday mix",
+        explanation: "Confirm the room and time.",
+        proposedPayload: { startTime: Date.now() + 86_400_000 },
+        riskLevel: "medium",
+        status: "pending",
+        createdAt: Date.now(),
+      });
+      return { invoiceId, sessionId };
+    });
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    const mo = as("user_manager");
+    await expect(mo.mutation(api.agent.approveRequest, { id: invoiceId })).rejects.toThrow(/CAPABILITY_DENIED/);
+    expect((await t.run((ctx) => ctx.db.get(invoiceId)))?.status).toBe("pending");
+    await expect(mo.mutation(api.agent.rejectRequest, { id: invoiceId })).rejects.toThrow(/CAPABILITY_DENIED/);
+    expect((await t.run((ctx) => ctx.db.get(invoiceId)))?.status).toBe("pending");
+
+    // Non-money work is still theirs to decide.
+    await mo.mutation(api.agent.rejectRequest, { id: sessionId });
+    expect((await t.run((ctx) => ctx.db.get(sessionId)))?.status).toBe("rejected");
+
+    // Owner can still approve the invoice.
+    await owner.mutation(api.agent.approveRequest, { id: invoiceId });
+    expect((await t.run((ctx) => ctx.db.get(invoiceId)))?.status).toMatch(/approved|executed/);
+  });
+});

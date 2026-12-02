@@ -4,7 +4,7 @@ import type { MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireCapability } from "./lib/access";
-import { currentOrg, currentOrgWithCapability, assertOrg } from "./lib/tenant";
+import { currentOrg, currentOrgWithCapability, assertOrg, currentMoneySight } from "./lib/tenant";
 import { payoutForSession, payoutTotals } from "./lib/payoutMath";
 
 /* ============================================================
@@ -289,9 +289,12 @@ export const settings = query({
       .query("orgs")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .first();
+    // Point value is a pay figure (the books: insights.read), not client
+    // money. Drop the key rather than send a zero.
+    const books = (await currentMoneySight(ctx)).books;
     return {
       autoPayouts: org?.autoPayouts === true,
-      pointValueCents: org?.pointValueCents ?? 0,
+      ...(books ? { pointValueCents: org?.pointValueCents ?? 0 } : {}),
     };
   },
 });

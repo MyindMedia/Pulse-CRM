@@ -2,7 +2,7 @@ import { query, internalAction, internalQuery } from "../_generated/server";
 import { internalMutation } from "../functions";
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import { currentOrgWithCapability } from "../lib/tenant";
+import { currentOrgWithCapability, currentMoneySight } from "../lib/tenant";
 import { dayKey } from "../bookingFunnel";
 import { ghlFromEnv, accountStats } from "../lib/ghl";
 
@@ -59,7 +59,21 @@ export const perPost = query({
       row.revenueCents += vRow.amountCents ?? 0;
       if (vRow.code && promoCode.get(target) === vRow.code.toUpperCase()) row.redemptions += 1;
     }
-    return posts.map((p) => ({ postId: p._id, caption: p.caption, template: p.template, publishedAt: p.publishedAt ?? p.scheduledFor, stats: p.stats, ...acc.get(p._id as string)! }))
+    const money = (await currentMoneySight(ctx)).money;
+    return posts
+      .map((p) => {
+        const row = acc.get(p._id as string)!;
+        const { revenueCents, ...rest } = row;
+        return {
+          postId: p._id,
+          caption: p.caption,
+          template: p.template,
+          publishedAt: p.publishedAt ?? p.scheduledFor,
+          stats: p.stats,
+          ...rest,
+          ...(money ? { revenueCents } : {}),
+        };
+      })
       .sort((a, b) => b.publishedAt - a.publishedAt);
   },
 });
