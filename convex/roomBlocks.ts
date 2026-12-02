@@ -1,4 +1,4 @@
-import { query } from "./_generated/server";
+import { query, type QueryCtx } from "./_generated/server";
 import { mutation } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -23,8 +23,8 @@ import { currentMemberId } from "./sessions";
 
 const granularityV = v.union(v.literal("day"), v.literal("week"), v.literal("month"));
 
-async function getOrg(ctx: { db: any }, orgId: string): Promise<Doc<"orgs"> | null> {
-  return await ctx.db.query("orgs").withIndex("by_org", (q: any) => q.eq("orgId", orgId)).first();
+async function getOrg(ctx: { db: QueryCtx["db"] }, orgId: string): Promise<Doc<"orgs"> | null> {
+  return await ctx.db.query("orgs").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
 }
 
 function requireSwitch(org: Doc<"orgs"> | null) {
@@ -34,7 +34,7 @@ function requireSwitch(org: Doc<"orgs"> | null) {
 }
 
 async function conflictingSessions(
-  ctx: { db: any },
+  ctx: { db: QueryCtx["db"] },
   orgId: string,
   roomId: Id<"rooms">,
   start: number,
@@ -44,7 +44,7 @@ async function conflictingSessions(
   const DAY = 86_400_000;
   const rows: Doc<"sessions">[] = await ctx.db
     .query("sessions")
-    .withIndex("by_org_start", (q: any) => q.eq("orgId", orgId).gte("startTime", start - DAY).lt("startTime", end))
+    .withIndex("by_org_start", (q) => q.eq("orgId", orgId).gte("startTime", start - DAY).lt("startTime", end))
     .collect();
   return rows
     .filter((s) => s.roomId === roomId && sessionHoldsSlot(s) && s.startTime < end && s.endTime > start)
@@ -53,7 +53,7 @@ async function conflictingSessions(
 }
 
 async function overlappingBlock(
-  ctx: { db: any },
+  ctx: { db: QueryCtx["db"] },
   roomId: Id<"rooms">,
   start: number,
   end: number,
@@ -61,13 +61,13 @@ async function overlappingBlock(
 ): Promise<Doc<"roomBlocks"> | null> {
   const rows: Doc<"roomBlocks">[] = await ctx.db
     .query("roomBlocks")
-    .withIndex("by_room_start", (q: any) => q.eq("roomId", roomId).gte("startTime", start - 62 * 86_400_000).lt("startTime", end))
+    .withIndex("by_room_start", (q) => q.eq("roomId", roomId).gte("startTime", start - 62 * 86_400_000).lt("startTime", end))
     .collect();
   return rows.find((b) => b._id !== excludeId && b.startTime < end && b.endTime > start) ?? null;
 }
 
 async function checkRange(
-  ctx: { db: any },
+  ctx: { db: QueryCtx["db"] },
   args: {
     orgId: string;
     org: Doc<"orgs"> | null;
@@ -95,13 +95,13 @@ async function checkRange(
   }
 }
 
-async function loadRoom(ctx: { db: any }, orgId: string, roomId: Id<"rooms">): Promise<Doc<"rooms">> {
+async function loadRoom(ctx: { db: QueryCtx["db"] }, orgId: string, roomId: Id<"rooms">): Promise<Doc<"rooms">> {
   const room = await ctx.db.get(roomId);
   if (!room || room.orgId !== orgId) throw new ConvexError("Room not found.");
   return room;
 }
 
-async function checkArtist(ctx: { db: any }, orgId: string, artistId?: Id<"artists">) {
+async function checkArtist(ctx: { db: QueryCtx["db"] }, orgId: string, artistId?: Id<"artists">) {
   if (!artistId) return;
   const a = await ctx.db.get(artistId);
   if (!a || a.orgId !== orgId) throw new ConvexError("Client not found.");

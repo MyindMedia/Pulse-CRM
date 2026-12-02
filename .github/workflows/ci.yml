@@ -1,0 +1,67 @@
+name: CI
+
+# Staging first: pull requests into develop (and main, for promotions) must be
+# green before they merge. Nothing here deploys; Netlify and `convex deploy`
+# stay manual per docs/ENVIRONMENTS.md.
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Deliberately unset: the build must work without a Convex deployment
+      # (scripts/prebuild-codegen.mjs falls back to the committed convex/_generated).
+      # No secrets are given to this workflow.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+        env:
+          # Public, build-time placeholders so the bundle compiles; no real keys.
+          NEXT_PUBLIC_CONVEX_URL: https://ci-placeholder.convex.cloud
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_Y2ktcGxhY2Vob2xkZXIuY2xlcmsuYWNjb3VudHMuZGV2JA
+
+  audit:
+    name: Dependency audit (critical)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Fails only on critical advisories. High ones with no upstream fix
+      # (xlsx; convex -> ws) are tracked in the PR description, not gated here.
+      - run: npm audit --audit-level=critical

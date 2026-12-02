@@ -1,5 +1,6 @@
 import {v} from 'convex/values';
-import {internalMutation,internalQuery} from '../_generated/server';
+import {internalQuery} from '../_generated/server';
+import {internalMutation} from '../functions';
 import {appointmentV} from './tables';
 import {eligible,activeMeeting} from './policy';
 import {ref} from './refs';
