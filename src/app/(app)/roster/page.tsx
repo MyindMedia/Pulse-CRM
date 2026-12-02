@@ -31,7 +31,8 @@ type ArtistRow = {
   type: string;
   status: string;
   sessionCount: number;
-  lifetimeValueCents: number;
+  // Absent when the caller may not see client money (redacted server-side).
+  lifetimeValueCents?: number;
 };
 
 /** Top-level lenses over the one contacts table. Artists = creative talent you
@@ -40,7 +41,7 @@ type ArtistRow = {
 const SEGMENTS: { key: string; label: string; match: (a: ArtistRow) => boolean }[] = [
   { key: "all", label: "All", match: () => true },
   { key: "artists", label: "Artists", match: (a) => ["artist", "band", "songwriter", "producer"].includes(a.type) },
-  { key: "clients", label: "Clients", match: (a) => a.sessionCount > 0 || a.lifetimeValueCents > 0 },
+  { key: "clients", label: "Clients", match: (a) => a.sessionCount > 0 || (a.lifetimeValueCents ?? 0) > 0 },
   { key: "leads", label: "Leads", match: (a) => a.status === "lead" },
 ];
 
@@ -289,7 +290,7 @@ function RosterView() {
                         {artist.sessionCount}
                       </TD>
                       <TD className="text-right font-meta tabular-nums font-medium text-bone">
-                        {money(artist.lifetimeValueCents, { compact: true })}
+                        {typeof artist.lifetimeValueCents === "number" ? money(artist.lifetimeValueCents, { compact: true }) : "-"}
                       </TD>
                       <TD className="text-right text-steel/70">
                         {artist.lastContactAt ? relativeTime(artist.lastContactAt) : "-"}
