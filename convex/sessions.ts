@@ -903,9 +903,9 @@ export async function applyReschedule(
 
 /** A mutation's answer without the figure, for a caller who may not see client
  *  money. The write still happened; only the number is withheld. */
-async function floorView<T extends { rateCents?: number }>(ctx: MutationCtx, result: T): Promise<T> {
+async function floorView<T extends { rateCents?: number; addOnTotalCents?: number }>(ctx: MutationCtx, result: T): Promise<T> {
   if ((await currentMoneySight(ctx)).money) return result;
-  const { rateCents: _withheld, ...rest } = result;
+  const { rateCents: _rate, addOnTotalCents: _total, ...rest } = result;
   return rest as T;
 }
 
