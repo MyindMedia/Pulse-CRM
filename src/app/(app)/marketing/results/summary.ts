@@ -7,7 +7,7 @@ export type ResultRow = {
   postId: string;
   clicks: number;
   bookings: number;
-  revenueCents: number;
+  revenueCents?: number;
   redemptions: number;
 };
 
@@ -40,7 +40,7 @@ export function summarizeResults(rows: readonly ResultRow[]): ResultsSummary {
     (acc, r) => ({
       totalClicks: acc.totalClicks + r.clicks,
       totalBookings: acc.totalBookings + r.bookings,
-      totalRevenueCents: acc.totalRevenueCents + r.revenueCents,
+      totalRevenueCents: acc.totalRevenueCents + (r.revenueCents ?? 0),
       totalRedemptions: acc.totalRedemptions + r.redemptions,
     }),
     { totalClicks: 0, totalBookings: 0, totalRevenueCents: 0, totalRedemptions: 0 },
