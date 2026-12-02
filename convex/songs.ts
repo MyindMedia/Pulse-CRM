@@ -4,6 +4,7 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v } from "convex/values";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { redactMoney, redactEach } from "./lib/money";
 import { isReleasable } from "./lib/guardrails";
 
 const stageV = v.union(
@@ -113,16 +114,19 @@ export const get = query({
       ctx.db.query("syncOpportunities").withIndex("by_song", (q) => q.eq("songId", id)).collect(),
     ]);
 
+    // Client money (invoices.read): the artist's lifetime value, each
+    // session's rate/deposit/paid, and a sync fee. Drop, never zero.
+    const sight = await currentMoneySight(ctx);
     return {
       ...song,
-      artist,
+      artist: artist ? redactMoney("artists", artist, sight) : artist,
       coverUrl: song.coverArtId ? await fileUrl(ctx, song.coverArtId) : null,
-      sessions: sessions.sort((a, b) => a.startTime - b.startTime),
+      sessions: redactEach("sessions", sessions.sort((a, b) => a.startTime - b.startTime), sight),
       deliverables: deliverables.sort((a, b) => b.version - a.version),
       openComments: comments.filter((c) => !c.resolved).length,
       split,
       campaign,
-      syncs,
+      syncs: redactEach("syncOpportunities", syncs, sight),
     };
   },
 });
