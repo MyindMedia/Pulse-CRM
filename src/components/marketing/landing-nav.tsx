@@ -50,10 +50,12 @@ function LoggedOutCtas() {
  *  (and the server render, and the first client render) sees Log in / Get
  *  started. "Log in" is a plain link to /sign-in. */
 function AuthCtas() {
-  const [signedIn, setSignedIn] = React.useState(false);
-  React.useEffect(() => {
-    setSignedIn(hasClerkSessionHint(document.cookie));
-  }, []);
+  // Server render and hydration see "signed out"; the cookie is read after.
+  const signedIn = React.useSyncExternalStore(
+    () => () => {},
+    () => hasClerkSessionHint(document.cookie),
+    () => false,
+  );
   if (signedIn) {
     return <Link href="/dashboard" className={goldCls}>Go to dashboard</Link>;
   }
