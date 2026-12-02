@@ -24,6 +24,7 @@ import { StatusFilter, type StatusFilterValue } from "@/components/roster/status
 import { GenreChips } from "@/components/roster/genre-chips";
 import { artistTypeLabel } from "@/components/roster/constants";
 import { useDebouncedValue } from "@/components/roster/use-debounced-value";
+import { useCapabilities } from "@/lib/use-capabilities";
 
 const COLUMN_COUNT = 7;
 
@@ -45,6 +46,8 @@ const SEGMENTS: { key: string; label: string; match: (a: ArtistRow) => boolean }
 ];
 
 function RosterView() {
+  // Lifetime value is client money (spec 03): no column without invoices.read.
+  const { canSeeClientMoney } = useCapabilities();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -224,7 +227,7 @@ function RosterView() {
               <TH>Reliability</TH>
               <TH>Genres</TH>
               <TH className="text-right">Sessions</TH>
-              <TH className="text-right">Lifetime value</TH>
+              {canSeeClientMoney && <TH className="text-right">Lifetime value</TH>}
               <TH className="text-right">Last contact</TH>
             </TR>
           </THead>
@@ -241,7 +244,7 @@ function RosterView() {
                         </div>
                       </div>
                     </TD>
-                    {Array.from({ length: COLUMN_COUNT - 1 }).map((__, j) => (
+                    {Array.from({ length: COLUMN_COUNT - (canSeeClientMoney ? 1 : 2) }).map((__, j) => (
                       <TD key={j}>
                         <Skeleton className="h-4 w-16" />
                       </TD>
@@ -288,9 +291,11 @@ function RosterView() {
                       <TD className="text-right font-meta tabular-nums text-steel">
                         {artist.sessionCount}
                       </TD>
-                      <TD className="text-right font-meta tabular-nums font-medium text-bone">
-                        {money(artist.lifetimeValueCents, { compact: true })}
-                      </TD>
+                      {canSeeClientMoney && (
+                        <TD className="text-right font-meta tabular-nums font-medium text-bone">
+                          {money(artist.lifetimeValueCents, { compact: true })}
+                        </TD>
+                      )}
                       <TD className="text-right text-steel/70">
                         {artist.lastContactAt ? relativeTime(artist.lastContactAt) : "-"}
                       </TD>

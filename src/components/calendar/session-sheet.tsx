@@ -141,7 +141,10 @@ export function SessionSheet({
   );
   // Member roster (with photos) so the engineer line can show their photo.
   const engineers = useQuery(api.members.engineers, sessionId ? {} : "skip");
-  const { can } = useCapabilities();
+  const { can, canSeeClientMoney } = useCapabilities();
+  // Client money is one gate (spec 03): the capability, never the role label.
+  // Also hidden if the figure is absent, so a dropped field can never render as $0.
+  const showMoney = canSeeClientMoney && !!detail && typeof detail.rateCents === "number";
   const overrideConfirm = useMutation(api.sessions.overrideEngineerConfirmation);
   const engineerPhotoUrl =
     detail?.engineerId != null
@@ -298,6 +301,8 @@ export function SessionSheet({
                         {longDate(detail.startTime)} · {timeOfDay(detail.startTime)} - {timeOfDay(detail.endTime)}
                       </span>
                     </Row>
+                    {showMoney && (
+                      <>
                     <Row label="Rate" icon={Wallet}>
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-meta font-semibold text-gold-bright">
@@ -341,6 +346,8 @@ export function SessionSheet({
                         </span>
                       </Row>
                     )}
+                      </>
+                    )}
                     <Row label="Intake">
                       <Badge tone={detail.intakeCompleted ? "positive" : "caution"}>
                         {detail.intakeCompleted ? "Completed" : "Pending"}
@@ -380,6 +387,8 @@ export function SessionSheet({
 
                 </div>
                 <div className="min-w-0 space-y-5">
+                  {showMoney && (
+                    <>
                   {/* Payment - booking ledger and staff record-a-payment */}
                   <PaymentPanel
                     sessionId={detail._id}
@@ -408,6 +417,8 @@ export function SessionSheet({
                       detail.rateCents - (detail.amountPaidCents ?? 0),
                     )}
                   />
+                    </>
+                  )}
 
                   <SessionHistoryPanel sessionId={detail._id} />
 
@@ -422,7 +433,7 @@ export function SessionSheet({
             </SheetBody>
 
             <SheetFooter className="flex-wrap">
-              {!detail.depositPaid && detail.status !== "cancelled" && (
+              {showMoney && !detail.depositPaid && detail.status !== "cancelled" && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -486,7 +497,7 @@ export function SessionSheet({
 
               {busy && <Spinner />}
             </SheetFooter>
-            <CompDialog session={detail} open={compOpen} onOpenChange={setCompOpen} />
+            {showMoney && <CompDialog session={detail} open={compOpen} onOpenChange={setCompOpen} />}
             <BookSessionDialog
               open={rebookOpen}
               onOpenChange={setRebookOpen}
@@ -499,7 +510,8 @@ export function SessionSheet({
                   roomId: detail.roomId ?? undefined,
                   engineerId: detail.engineerId ?? undefined,
                   songId: detail.songId ?? undefined,
-                  rateCents: detail.rateCents,
+                  // The booking form prices from the room for anyone without client money.
+                  rateCents: showMoney ? detail.rateCents : undefined,
                   title: detail.title,
                 } satisfies SessionPrefill
               }
@@ -758,13 +770,16 @@ function FloorActionsPanel({
   const addGear = useMutation(api.sessions.addGear);
   const gear = useQuery(api.sessions.gearOptions, { id: sessionId });
   const [gearId, setGearId] = useState("");
+  const { canSeeClientMoney } = useCapabilities();
 
   async function runExtend(mins: number) {
     setBusy(true);
     try {
       const res = await extend({ id: sessionId, addMinutes: mins });
       if (res.proposed) proposalNotice(res);
-      else toast.success(`Extended ${mins} min - rate now ${money(res.rateCents)}`);
+      else if (canSeeClientMoney && typeof res.rateCents === "number") {
+        toast.success(`Extended ${mins} min - rate now ${money(res.rateCents)}`);
+      } else toast.success(`Extended ${mins} min`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not extend the session");
     } finally {
@@ -777,7 +792,11 @@ function FloorActionsPanel({
     setBusy(true);
     try {
       const res = await addGear({ id: sessionId, equipmentId: gearId as Id<"equipment"> });
-      toast.success(`Gear added - rate now ${money(res.rateCents)}`);
+      toast.success(
+        canSeeClientMoney && typeof res.rateCents === "number"
+          ? `Gear added - rate now ${money(res.rateCents)}`
+          : "Gear added",
+      );
       setGearId("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not add the gear");
@@ -827,7 +846,7 @@ function FloorActionsPanel({
             <SelectContent>
               {options.map((g) => (
                 <SelectItem key={g.id} value={g.id}>
-                  {g.name} · {money(g.priceCents)}
+                  {g.name}{canSeeClientMoney && typeof g.priceCents === "number" ? ` · ${money(g.priceCents)}` : ""}
                 </SelectItem>
               ))}
             </SelectContent>

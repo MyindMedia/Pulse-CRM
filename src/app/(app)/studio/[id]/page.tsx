@@ -78,6 +78,7 @@ import { relativeTime } from "@/lib/format";
 import { RoomBlocksSection } from "@/components/calendar/room-blocks";
 import { AddRoomDialog } from "@/components/studio/add-room-dialog";
 import { EntityLink, SessionLink } from "@/components/shell/entity-link";
+import { useCapabilities } from "@/lib/use-capabilities";
 
 const DAY_MS = 86_400_000;
 
@@ -95,6 +96,7 @@ function startOfWeek(ts: number): number {
 }
 
 export default function StudioDetailPage() {
+  const { canSeeClientMoney } = useCapabilities();
   const params = useParams<{ id: string }>();
   const roomId = params.id as Id<"rooms">;
 
@@ -401,13 +403,15 @@ export default function StudioDetailPage() {
         <div className="min-w-0">
           <p className="overline">Booking terms</p>
           <p className="mt-0.5 text-sm text-steel">
-            {room.hourlyRateCents !== undefined ? money(room.hourlyRateCents) : "No rate"}
-            {room.minimumHours ? ` · ${room.minimumHours}h minimum` : ""}
-            {room.paymentMode === "full"
-              ? " · paid in full"
-              : room.depositPct !== undefined
-                ? ` · ${room.depositPct}% deposit`
-                : ""}
+            {canSeeClientMoney ? (room.hourlyRateCents !== undefined ? money(room.hourlyRateCents) : "No rate") : null}
+            {room.minimumHours ? `${canSeeClientMoney ? " · " : ""}${room.minimumHours}h minimum` : ""}
+            {canSeeClientMoney
+              ? room.paymentMode === "full"
+                ? " · paid in full"
+                : room.depositPct !== undefined
+                  ? ` · ${room.depositPct}% deposit`
+                  : ""
+              : ""}
             {room.bookable === false ? " · not bookable online" : ""}
             {room.showGear === false ? " · gear list hidden" : ""}
             {room.offerEngineer === false ? " · studio assigns the engineer" : ""}
@@ -424,14 +428,16 @@ export default function StudioDetailPage() {
           label="Installed gear"
           value={<CountUp to={room.equipment.length} />}
           icon={Package}
-          hint={room.equipment.length === 0 ? "Empty" : `${money(equipmentValueCents)} value`}
+          hint={room.equipment.length === 0 ? "Empty" : canSeeClientMoney ? `${money(equipmentValueCents)} value` : undefined}
         />
-        <StatTile
-          label="Hourly rate"
-          value={room.hourlyRateCents !== undefined ? money(room.hourlyRateCents) : "-"}
-          icon={DollarSign}
-          hint={room.minimumHours ? `${room.minimumHours}h minimum` : undefined}
-        />
+        {canSeeClientMoney && (
+          <StatTile
+            label="Hourly rate"
+            value={room.hourlyRateCents !== undefined ? money(room.hourlyRateCents) : "-"}
+            icon={DollarSign}
+            hint={room.minimumHours ? `${room.minimumHours}h minimum` : undefined}
+          />
+        )}
         <StatTile
           label="Sessions this week"
           value={<CountUp to={roomSessions.length} />}
@@ -568,7 +574,7 @@ export default function StudioDetailPage() {
               </span>
               <span className="block font-meta text-xs text-steel/70">
                 {room.equipment.length} {room.equipment.length === 1 ? "item" : "items"}
-                {room.equipment.length > 0 ? ` · ${money(equipmentValueCents)} value` : ""}
+                {room.equipment.length > 0 && canSeeClientMoney ? ` · ${money(equipmentValueCents)} value` : ""}
               </span>
             </span>
             <span className="flex items-center gap-1 font-meta text-[0.6875rem] uppercase tracking-wide text-steel/70 transition-colors group-hover:text-gold">

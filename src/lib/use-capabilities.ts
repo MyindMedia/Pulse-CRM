@@ -38,7 +38,13 @@ export function useCapabilities() {
     kind: data?.kind ?? null,
     can,
     loaded: data !== undefined,
-    /** True only once loaded AND the viewer holds financial visibility. */
+    /** Client money (rates, deposits, invoices, balances): exactly `invoices.read`,
+     *  the same rule the server applies (convex/lib/money.ts `moneySight`).
+     *  False while capabilities are loading, so no money frame flashes. This is the
+     *  only gate for client money in the web app. */
+    canSeeClientMoney: data !== undefined && caps.has("invoices.read"),
+    /** True only once loaded AND the viewer holds financial visibility. For
+     *  revenue / insights widgets only; do NOT use it for client money. */
     canSeeFinancials: data !== undefined && (caps.has("invoices.read") || caps.has("insights.read")),
   };
 }
