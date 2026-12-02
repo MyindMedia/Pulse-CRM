@@ -13,12 +13,13 @@ type T = ReturnType<typeof convexTest>;
 
 async function seedOrg(t: T, orgId: string, opts: { disabled?: string[] } = {}) {
   return t.run(async (ctx) => {
-    await ctx.db.insert("orgs", {
+    const id = await ctx.db.insert("orgs", {
       orgId, name: orgId, slug: orgId, tier: "max", status: "active",
       ...(opts.disabled ? { disabledFeatures: opts.disabled } : {}),
     });
     await ctx.db.insert("members", { orgId, name: "Owner", role: "owner", clerkUserId: `${orgId}-owner`, skills: [] });
     await ctx.db.insert("members", { orgId, name: "Eng", role: "engineer", clerkUserId: `${orgId}-eng`, skills: [] });
+    return id;
   });
 }
 
@@ -41,6 +42,7 @@ const invoice = (orgId: string, artistId: Id<"artists">, number: string, amountC
 
 describe("search.commandPalette", () => {
   let t: T;
+  let org1Doc: Id<"orgs">;
   let sky: Id<"artists">;
   let otherSky: Id<"artists">;
 
@@ -50,7 +52,7 @@ describe("search.commandPalette", () => {
 
   beforeEach(async () => {
     t = convexTest(schema);
-    await seedOrg(t, "org1");
+    org1Doc = await seedOrg(t, "org1");
     await seedOrg(t, "org2");
     await t.run(async (ctx) => {
       sky = await ctx.db.insert("artists", artist("org1", "Skyline Rae"));
@@ -129,8 +131,7 @@ describe("search.commandPalette", () => {
 
   it("omits invoices when the Payments module is switched off, even for the owner", async () => {
     await t.run(async (ctx) => {
-      const org = await ctx.db.query("orgs").withIndex("by_org", (i) => i.eq("orgId", "org1")).first();
-      await ctx.db.patch(org!._id, { disabledFeatures: ["payments"] });
+      await ctx.db.patch(org1Doc, { disabledFeatures: ["payments"] });
     });
     const r = await q(owner(), "Skyline");
     expect(r.invoices).toEqual([]);
@@ -139,8 +140,7 @@ describe("search.commandPalette", () => {
 
   it("skips a group whose module is off, and does not mention it", async () => {
     await t.run(async (ctx) => {
-      const org = await ctx.db.query("orgs").withIndex("by_org", (i) => i.eq("orgId", "org1")).first();
-      await ctx.db.patch(org!._id, { disabledFeatures: ["songs", "calendar"] });
+      await ctx.db.patch(org1Doc, { disabledFeatures: ["songs", "calendar"] });
     });
     const r = await q(owner(), "Sky");
     expect(r.songs).toEqual([]);
