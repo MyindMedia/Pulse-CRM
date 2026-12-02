@@ -666,7 +666,7 @@ export function Hero() {
           {[0, 1].map((copy) => (
             <ul key={copy} className="flex shrink-0 items-center" aria-hidden={copy === 1}>
               {CAPABILITIES.map((c) => (
-                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel/70">
+                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel">
                   <span className="size-1 rounded-full bg-gold/70" />
                   {c}
                 </li>
