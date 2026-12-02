@@ -19,6 +19,14 @@
   status = 302
   force = true
 
+# Same destination for the trailing-slash form, which used to fall through to
+# the app and land on /sign-in.
+[[redirects]]
+  from = "/demo/"
+  to = "https://go.studiopulse.tech/demo"
+  status = 302
+  force = true
+
 # Contact card on /booked ("Save the number"): iOS and Android only offer
 # "Add to contacts" when it is served as a vCard.
 [[headers]]

@@ -200,6 +200,12 @@ export function isProductionUiLab(pathname: string, staging: boolean): boolean {
    production; keep the two the same. */
 const DEMO_FORM_URL = "https://go.studiopulse.tech/demo";
 
+/** /demo and /demo/ both go to the demo form. The trailing-slash form used to
+ *  miss the exact-match check, fall through to Clerk, and land on /sign-in. */
+export function isDemoPath(pathname: string): boolean {
+  return pathname === "/demo" || pathname === "/demo/";
+}
+
 export default async function middleware(req: NextRequest, event: NextFetchEvent) {
   // The page's own notFound() runs after Next has begun streaming, so it can
   // only render "not found" under a 200. The status has to be set here.
@@ -210,7 +216,7 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
     });
   }
   // Public product-demo redirect must run before Clerk protects app routes.
-  if (req.nextUrl.pathname === "/demo") {
+  if (isDemoPath(req.nextUrl.pathname)) {
     // The demo form shows under our own address: go.studiopulse.tech/demo is a
     // short link that frames the form, so the visitor never lands on the form
     // host's domain. The query string rides along so UTM tags reach the lead.
