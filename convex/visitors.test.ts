@@ -401,4 +401,63 @@ describe("visitors - e-check-in against booked sessions", () => {
     const visit = await t.run(async (ctx) => ctx.db.get(result.visitId));
     expect(visit!.sessionId).toEqual(sessionId);
   });
+
+  it("H210-R2-04: the visitor log needs a studio role that can read clients", async () => {
+    await t.run(async (ctx) => {
+      await ctx.db.insert("members", { orgId: ORG, name: "No clients", role: "engineer", skills: [], clerkUserId: "u_nocl", capabilityOverrides: ["-artists.read", "-visitors.read"] });
+      await ctx.db.insert("members", { orgId: ORG, name: "Desk", role: "artist_relations", skills: [], clerkUserId: "u_desk" });
+    });
+    const { visitId } = await t.mutation(api.visitors.register, { slug: SLUG, termsAccepted: true, name: "Ray", email: "ray@example.com" });
+    const denied = t.withIdentity({ subject: "u_nocl", orgId: ORG, name: "No clients" });
+    await expect(denied.query(api.visitors.list, {})).rejects.toThrow();
+    await expect(denied.query(api.visitors.directory, {})).rejects.toThrow();
+    await expect(denied.mutation(api.visitors.checkOut, { id: visitId })).rejects.toThrow();
+    await expect(denied.mutation(api.visitors.registerManual, { name: "X", email: "x@example.com" })).rejects.toThrow();
+    // Front-desk staff keep working as before.
+    const desk = t.withIdentity({ subject: "u_desk", orgId: ORG, name: "Desk" });
+    expect(await desk.query(api.visitors.list, {})).toHaveLength(1);
+  });
+
+  it("H210-R2-04: an intern cannot read or write the visitor log (owner decision), every other staff role can", async () => {
+    const roles = ["owner", "manager", "engineer", "assistant_engineer", "artist_relations", "producer", "accountant", "intern"] as const;
+    await t.run(async (ctx) => {
+      for (const role of roles) {
+        await ctx.db.insert("members", { orgId: ORG, name: role, role, skills: [], clerkUserId: `u_${role}` });
+      }
+    });
+    const { visitId } = await t.mutation(api.visitors.register, {
+      slug: SLUG, termsAccepted: true, name: "Ray", email: "ray@example.com", phone: "555-0101",
+    });
+
+    const intern = t.withIdentity({ subject: "u_intern", orgId: ORG, name: "intern" });
+    await expect(intern.query(api.visitors.list, {})).rejects.toThrow(/visitors\.read/);
+    await expect(intern.query(api.visitors.directory, {})).rejects.toThrow(/visitors\.read/);
+    await expect(intern.mutation(api.visitors.checkOut, { id: visitId })).rejects.toThrow(/visitors\.read/);
+    await expect(intern.mutation(api.visitors.registerManual, { name: "X", email: "x@example.com" })).rejects.toThrow(/visitors\.read/);
+    // The refused check-out changed nothing, and the refused manual entry added no visit.
+    const after = await t.run(async (ctx) => ({
+      visit: await ctx.db.get(visitId),
+      count: (await ctx.db.query("visitors").collect()).length,
+    }));
+    expect(after.visit?.checkOutAt).toBeUndefined();
+    expect(after.count).toBe(1);
+
+    for (const role of roles.filter((r) => r !== "intern")) {
+      const member = t.withIdentity({ subject: `u_${role}`, orgId: ORG, name: role });
+      const log = await member.query(api.visitors.list, {});
+      expect(log, role).toHaveLength(1);
+      expect((await member.query(api.visitors.directory, {})).map((c: { email: string }) => c.email), role).toEqual(["ray@example.com"]);
+    }
+  });
+
+  it("H210-R2-04: the device mirror never hands an intern the visitor log", async () => {
+    const { tablesFor, rowAllowed } = await import("./lib/mirroredTables");
+    const { STUDIO_ROLE_CAPABILITIES } = await import("./lib/accessPolicies");
+    const intern = { capabilities: new Set<string>(STUDIO_ROLE_CAPABILITIES.intern), memberId: "m_i" };
+    expect(tablesFor(intern)).not.toContain("visitors");
+    expect(rowAllowed("visitors", { orgId: ORG, name: "Ray" }, intern)).toBe(false);
+    for (const role of ["owner", "manager", "engineer", "assistant_engineer", "artist_relations", "producer", "accountant"] as const) {
+      expect(tablesFor(new Set<string>(STUDIO_ROLE_CAPABILITIES[role])), role).toContain("visitors");
+    }
+  });
 });

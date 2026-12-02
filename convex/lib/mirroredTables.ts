@@ -226,6 +226,9 @@ export const MIRRORED_CAPABILITY: Partial<Record<MirroredTable, string | readonl
   projects: "projects.read",
   projectTasks: "projects.read",
   projectLinks: "projects.read",
+  // The front-desk guest log. `visitors.list` requires `visitors.read`, which
+  // every staff role except intern holds (owner decision, H210-R2-04).
+  visitors: "visitors.read",
 };
 
 /** Strip a document to the fields a device may hold. */
