@@ -3,6 +3,7 @@ import { api } from "@convex/_generated/api";
 import { publicConvex } from "@/lib/convex-server";
 import { getGooglePlace } from "@/lib/google-places";
 import { GooglePlaceProvider } from "@/components/google/google-place-context";
+import { SHARE_CARD_IMAGES } from "@/lib/og";
 
 /* Server half of the booking page (openspec/changes/google-reviews-studio-seo).
    The page itself is live and client-rendered; this layout gives crawlers a
@@ -33,7 +34,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title,
     description,
     alternates: { canonical: `/book/${slug}` },
-    openGraph: { title, description, url: `/book/${slug}` },
+    openGraph: { title, description, url: `/book/${slug}`, images: SHARE_CARD_IMAGES },
   };
 }
 
