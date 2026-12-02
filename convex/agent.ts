@@ -5,8 +5,8 @@ import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrg, currentActor, currentMoneySight } from "./lib/tenant";
-import { redactInsights, redactApprovals } from "./lib/money";
-import { requireCapability } from "./lib/access";
+import { redactInsights, redactApprovals, isMoneyApproval } from "./lib/money";
+import { AccessError, requireCapability } from "./lib/access";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
 import { completeJSON, SMART_MODEL } from "./lib/openai";
@@ -676,6 +676,22 @@ export const _policyFor = internalQuery({
   },
 });
 
+
+/** Money-bearing approvals are hidden from listApprovals without
+ *  invoices.read; refuse decide-by-id the same way so a manager with
+ *  money off cannot approve a hidden create_invoice they already have
+ *  an id for. */
+function assertCanDecideApproval(
+  sight: { money: boolean },
+  ap: { actionType?: string; title?: string; explanation?: string; proposedPayload?: unknown },
+  editedPayload?: unknown,
+) {
+  const row = editedPayload !== undefined ? { ...ap, proposedPayload: editedPayload } : ap;
+  if (!sight.money && isMoneyApproval(row)) {
+    throw new AccessError("CAPABILITY_DENIED", "invoices.read required to act on a money approval");
+  }
+}
+
 // ── Approvals: approve / reject / execute ───────────────────────────────
 
 export const approveRequest = mutation({
@@ -686,6 +702,7 @@ export const approveRequest = mutation({
     const ap = await ctx.db.get(id);
     if (!ap || ap.orgId !== orgId) throw new ConvexError("Not found");
     if (ap.status !== "pending") throw new ConvexError(`Already ${ap.status}`);
+    assertCanDecideApproval(await currentMoneySight(ctx), ap, editedPayload);
     await ctx.db.patch(id, {
       status: "approved",
       decidedBy: "clerkUserId" in viewer ? viewer.clerkUserId : await currentActor(ctx),
@@ -704,6 +721,7 @@ export const rejectRequest = mutation({
     const viewer = await requireCapability(ctx, "ops.action.approve", { orgId });
     const ap = await ctx.db.get(id);
     if (!ap || ap.orgId !== orgId) throw new ConvexError("Not found");
+    assertCanDecideApproval(await currentMoneySight(ctx), ap);
     await ctx.db.patch(id, {
       status: "rejected",
       decidedBy: "clerkUserId" in viewer ? viewer.clerkUserId : undefined,

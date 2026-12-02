@@ -277,16 +277,26 @@ function payloadHasMoney(payload: unknown): boolean {
   return false;
 }
 
-export function redactApprovals<
-  T extends { actionType?: string; title?: string; explanation?: string; proposedPayload?: unknown },
->(rows: T[], sight: MoneySight): T[] {
-  if (sight.money) return rows;
-  return rows.filter(
-    (r) =>
-      !(r.actionType && MONEY_APPROVAL_TYPE.test(r.actionType)) &&
-      !mentionsMoney(r.title, r.explanation) &&
-      !payloadHasMoney(r.proposedPayload),
+export type ApprovalMoneyFields = {
+  actionType?: string;
+  title?: string;
+  explanation?: string;
+  proposedPayload?: unknown;
+};
+
+/** Same predicate listApprovals uses to hide a row. Approve/reject
+ *  must call this so a hidden invoice cannot be decided by id. */
+export function isMoneyApproval(row: ApprovalMoneyFields): boolean {
+  return (
+    !!(row.actionType && MONEY_APPROVAL_TYPE.test(row.actionType)) ||
+    mentionsMoney(row.title, row.explanation) ||
+    payloadHasMoney(row.proposedPayload)
   );
+}
+
+export function redactApprovals<T extends ApprovalMoneyFields>(rows: T[], sight: MoneySight): T[] {
+  if (sight.money) return rows;
+  return rows.filter((r) => !isMoneyApproval(r));
 }
 
 /** AI artifact cards: drop a money-bearing title/summary/body, same

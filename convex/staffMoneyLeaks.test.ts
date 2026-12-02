@@ -512,3 +512,47 @@ describe("N3 payroll.getSchedule: no throw for staff without insights.read", () 
     expect(await as("user_manager").query(api.payroll.getSchedule, {})).toBeNull();
   });
 });
+
+describe("manager with money off cannot approve or reject a hidden invoice", () => {
+  it("refuses approveRequest and rejectRequest with CAPABILITY_DENIED, and leaves the row pending", async () => {
+    const { t, as, owner } = await studio();
+    const { invoiceId, sessionId } = await t.run(async (ctx) => {
+      const invoiceId = await ctx.db.insert("agentApprovals", {
+        orgId: "pulse-demo",
+        actionType: "create_invoice",
+        title: "Invoice Nova $4,200",
+        explanation: "Bill $4,200 balance",
+        proposedPayload: { amountCents: 420000 },
+        riskLevel: "medium",
+        status: "pending",
+        createdAt: Date.now(),
+      });
+      const sessionId = await ctx.db.insert("agentApprovals", {
+        orgId: "pulse-demo",
+        actionType: "schedule_session",
+        title: "Lock in Thursday mix",
+        explanation: "Confirm the room and time.",
+        proposedPayload: { startTime: Date.now() + 86_400_000 },
+        riskLevel: "medium",
+        status: "pending",
+        createdAt: Date.now(),
+      });
+      return { invoiceId, sessionId };
+    });
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    const mo = as("user_manager");
+    await expect(mo.mutation(api.agent.approveRequest, { id: invoiceId })).rejects.toThrow(/CAPABILITY_DENIED/);
+    expect((await t.run((ctx) => ctx.db.get(invoiceId)))?.status).toBe("pending");
+    await expect(mo.mutation(api.agent.rejectRequest, { id: invoiceId })).rejects.toThrow(/CAPABILITY_DENIED/);
+    expect((await t.run((ctx) => ctx.db.get(invoiceId)))?.status).toBe("pending");
+
+    // Non-money work is still theirs to decide.
+    await mo.mutation(api.agent.rejectRequest, { id: sessionId });
+    expect((await t.run((ctx) => ctx.db.get(sessionId)))?.status).toBe("rejected");
+
+    // Owner can still approve the invoice.
+    await owner.mutation(api.agent.approveRequest, { id: invoiceId });
+    expect((await t.run((ctx) => ctx.db.get(invoiceId)))?.status).toMatch(/approved|executed/);
+  });
+});
