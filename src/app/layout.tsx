@@ -42,14 +42,30 @@ async function bootUserId(): Promise<string | null> {
   }
 }
 
+/* Font preloads (spec 01). Every family below is attached to <html>, and Next
+   preloads each one on every page. On the signed-out marketing pages that was
+   nine high-priority woff2 files (~210 KB) racing the hero image for
+   bandwidth. Only the faces the first screen needs keep their preload: Inter
+   (body) and Anton (the hero headline). The rest set `preload: false`: they
+   are still declared and still load, with display swap, the moment something
+   on the page actually uses them, so the app shell (Archivo, JetBrains Mono,
+   IBM Plex Mono) and the below-fold marquee (Instrument Serif) are unchanged
+   apart from no longer being fetched ahead of time on pages that never use
+   them. */
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap" });
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+  preload: false,
+});
 // Archivo (400 to 800) is the hardware UI face; see src/app/hardware.css.
 const archivo = Archivo({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-archivo",
   display: "swap",
+  preload: false,
 });
 const instrumentSerif = Instrument_Serif({
   subsets: ["latin"],
@@ -57,11 +73,13 @@ const instrumentSerif = Instrument_Serif({
   style: "italic",
   variable: "--font-instrument-serif",
   display: "swap",
+  preload: false,
 });
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-plus-jakarta",
   display: "swap",
+  preload: false,
 });
 // Chrome redesign: Anton = monolithic display face (ABC Gravity substitute),
 // IBM Plex Mono = system metadata voice.
@@ -71,6 +89,7 @@ const ibmPlexMono = IBM_Plex_Mono({
   weight: ["400", "500", "600"],
   variable: "--font-ibm-plex-mono",
   display: "swap",
+  preload: false,
 });
 
 const SITE_URL = "https://studiopulse.tech";

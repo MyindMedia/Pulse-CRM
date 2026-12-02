@@ -7,6 +7,13 @@ import { gsap } from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { HERO_SCREEN_SIZES, HeroScreens, heroScreenSrcSet } from "./hero-screens";
+import {
+  DESK_HEIGHT,
+  DESK_IMG_SRC,
+  DESK_SIZES,
+  DESK_WIDTH,
+  deskSrcSet,
+} from "./hero-desk";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
@@ -23,7 +30,6 @@ const CAPABILITIES = [
 ];
 
 const MONITOR_SRC = "/monitor-stand.webp";
-const DESK_SRC = "/hero-scene.webp";
 
 export function Hero() {
   const root = React.useRef<HTMLElement>(null);
@@ -103,9 +109,9 @@ export function Hero() {
           // subtracted from the entrance delay, so on a fast connection the
           // timing against the SiteReveal wipe is unchanged.
           const buildEntrance = () => {
-            // Entrance: headline lines clip + rise, the desk fades up, then the
-            // monitor swivels up into its settle pose standing on the desk, then
-            // the supporting copy/CTAs fade up. Delayed so it begins as the
+            // Entrance: headline lines clip + rise, the monitor swivels up into
+            // its settle pose standing on the (already painted) desk, then the
+            // supporting copy/CTAs fade up. Delayed so it begins as the
             // SiteReveal columns wipe away.
             const waited = (performance.now() - mountedAt) / 1000;
               const entranceDelay = Math.max(0, 1.35 - waited);
@@ -115,13 +121,16 @@ export function Hero() {
               { yPercent: 115, clipPath: "inset(0 0 100% 0)" },
               { yPercent: 0, clipPath: "inset(0 0 -10% 0)", duration: 0.9, stagger: 0.12 },
             )
-              // The studio desk is visible from the start - it is the surface
-              // the monitor stands on, not a late-arriving backdrop. This is the
-              // ONLY tween that touches the ledge: a second (scrub) tween on the
-              // same property re-renders the hidden from-state when scrubbing
-              // backwards past it, blinking the desk out.
+              // The studio desk is NOT animated: it is the LCP element and is
+              // painted at its resting opacity from the first frame (spec 01).
+              // Only the flanking background mains fade in here; this is the
+              // ONLY tween that touches their opacity (a second scrub tween on
+              // the same property re-renders the hidden from-state when
+              // scrubbing backwards past it, blinking them out). It keeps the
+              // slot the desk fade used to have, so the monitor swing, which
+              // starts with it ("<"), keeps its timing.
               .fromTo(
-                "[data-hero-ledge]",
+                "[data-hero-bgspeaker]",
                 { autoAlpha: 0 },
                 { autoAlpha: 1, duration: 0.5 },
                 "-=0.5",
@@ -311,19 +320,17 @@ export function Hero() {
 
   return (
     <>
-    {/* The monitor frame, the desk it stands on and the first screen are the
-        images the entrance waits for. React hoists these hints into <head>,
-        so the browser asks for them at the top of the waterfall instead of
-        when the parser reaches the stage markup. */}
-    <link rel="preload" as="image" href={MONITOR_SRC} fetchPriority="high" />
-    <link rel="preload" as="image" href={DESK_SRC} fetchPriority="high" />
+    {/* The monitor frame and the first screen are the other images the
+        entrance waits for. React hoists these hints into <head>. They are NOT
+        high priority: the only high-priority image on "/" is the desk (the LCP
+        element), whose preload comes from the server page (src/app/page.tsx). */}
+    <link rel="preload" as="image" href={MONITOR_SRC} />
     <link
       rel="preload"
       as="image"
       type="image/webp"
       imageSrcSet={heroScreenSrcSet("overview")}
       imageSizes={HERO_SCREEN_SIZES}
-      fetchPriority="high"
     />
     <section
       ref={root}
@@ -338,12 +345,10 @@ export function Hero() {
           edge, standing ~5ft behind the desk in low light. They live on the
           section (not the stage), so when the stage glides up on scroll the
           desk moves while they hold still - background parallax that sells
-          the depth. Tagged data-hero-ledge to share the scene's entrance
-          fade. Desktop only: on small screens they would crowd the frame. */}
+          the depth. They fade in with the entrance (data-hero-bgspeaker). Desktop only: on small screens they would crowd the frame. */}
       {(["left", "right"] as const).map((side) => (
         <div
           key={side}
-          data-hero-ledge
           data-hero-bgspeaker
           aria-hidden
           className="hero-speaker pointer-events-none absolute bottom-[38%] z-0 hidden select-none opacity-85 motion-safe:opacity-0 lg:block"
@@ -397,14 +402,12 @@ export function Hero() {
                 <span className="sr-only">Pulse</span>
                 <picture style={{ display: "contents" }}>
                   <source type="image/webp" srcSet="/pulse-logo-main.webp" />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/pulse-logo-main.png"
                     alt=""
                     aria-hidden
                     width={1000}
                     height={297}
-                    fetchPriority="high"
                     draggable={false}
                     className="mx-auto block h-auto w-[clamp(10rem,32vw,28rem)] select-none"
                   />
@@ -450,26 +453,39 @@ export function Hero() {
                 base, so the plate rests on that surface at top-center. The
                 scene keeps its own natural lighting - no color-wash overlays. */}
             <div
-              data-hero-ledge
+              data-hero-desk
               aria-hidden
-              className="pointer-events-none absolute left-1/2 top-full z-0 w-[230%] max-w-none select-none opacity-85 motion-safe:opacity-0"
+              className="pointer-events-none absolute left-1/2 top-full z-0 w-[230%] max-w-none select-none opacity-85"
               style={{ transform: "translate(-50%, -41.6%)" }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={DESK_SRC}
-                alt=""
-                draggable={false}
-                className="block w-full"
-                style={{
-                  maskImage:
-                    "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
-                  maskComposite: "intersect",
-                  WebkitMaskImage:
-                    "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
-                  WebkitMaskComposite: "source-in",
-                }}
-              />
+              {/* The LCP element of "/". Sized (3200x1801) so it reserves its
+                  box, responsive AVIF/WebP (800/1600/3200w) so a phone at 2x
+                  fetches ~1600px instead of 3200px, and the one image on the
+                  page with fetchPriority high. Never lazy. */}
+              <picture style={{ display: "contents" }}>
+                <source type="image/avif" srcSet={deskSrcSet("avif")} sizes={DESK_SIZES} />
+                <source type="image/webp" srcSet={deskSrcSet("webp")} sizes={DESK_SIZES} />
+                <img
+                  src={DESK_IMG_SRC}
+                  srcSet={deskSrcSet("webp")}
+                  sizes={DESK_SIZES}
+                  width={DESK_WIDTH}
+                  height={DESK_HEIGHT}
+                  alt=""
+                  fetchPriority="high"
+                  decoding="async"
+                  draggable={false}
+                  className="block h-auto w-full"
+                  style={{
+                    maskImage:
+                      "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
+                    maskComposite: "intersect",
+                    WebkitMaskImage:
+                      "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
+                    WebkitMaskComposite: "source-in",
+                  }}
+                />
+              </picture>
             </div>
             {/* Contact shadow welding the stand base to the desk surface. It
                 lives outside the rotating monitor (a ground shadow stays on
@@ -522,7 +538,6 @@ export function Hero() {
               aria-hidden
               width={734}
               height={573}
-              fetchPriority="high"
               decoding="async"
               draggable={false}
               className="block h-auto w-full select-none drop-shadow-[0_50px_120px_rgba(0,0,0,0.7)]"

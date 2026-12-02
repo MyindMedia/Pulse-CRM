@@ -83,7 +83,7 @@ export function HeroScreens() {
               width={1600}
               height={922}
               decoding="async"
-              fetchPriority={i === 0 ? "high" : "low"}
+              fetchPriority={i === 0 ? undefined : "low"}
               draggable={false}
               className={`absolute inset-0 h-full w-full object-cover object-top ${layer}`}
             />
