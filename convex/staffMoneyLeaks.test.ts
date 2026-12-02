@@ -354,3 +354,26 @@ describe("L10 payouts.settings: point value is insights.read (the books)", () =>
     expect("pointValueCents" in mo).toBe(false);
   });
 });
+
+describe("mentionsMoney: amounts written without a leading $", () => {
+  it("catches k/m fees, currency codes, dollars, trailing symbols and fullwidth, and ignores plain numbers", async () => {
+    const { mentionsMoney } = await import("./lib/money");
+    expect(mentionsMoney("$15k fee")).toBe(true);
+    expect(mentionsMoney("shortlisted the topline at a 15k fee")).toBe(true);
+    expect(mentionsMoney("a 1.5m deal")).toBe(true);
+    expect(mentionsMoney("USD 1200")).toBe(true);
+    expect(mentionsMoney("1200 usd")).toBe(true);
+    expect(mentionsMoney("1,200 dollars")).toBe(true);
+    expect(mentionsMoney("15 €")).toBe(true);
+    expect(mentionsMoney("＄15")).toBe(true);
+
+    expect(mentionsMoney("15 takes")).toBe(false);
+    expect(mentionsMoney("BPM 120")).toBe(false);
+    expect(mentionsMoney("cents")).toBe(false);
+    expect(mentionsMoney("paid")).toBe(false);
+    expect(mentionsMoney("rate")).toBe(false);
+    expect(mentionsMoney("deposit")).toBe(false);
+    expect(mentionsMoney("USD")).toBe(false);
+    expect(mentionsMoney("$ per hour")).toBe(false);
+  });
+});

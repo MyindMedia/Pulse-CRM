@@ -163,13 +163,22 @@ export function redactEach<T extends object>(
  *   3. any row that still prints a dollar amount is dropped. A dropped row is
  *      better than a leaked figure; nothing reads these rows as data. */
 const MONEY_ACTIVITY_KIND = /^(payment|invoice|package|payout|license|royalty|expense|pricing|opportunity\.converted|booking\.forfeited|session\.comp|session\.package|session\.[a-z_]+\.fee|session\.no_show|settings\.managers_money|ops\.)/;
-const DOLLARS = /[$£€]\s?\d/;
 const RATE_SUFFIX = / - rate now [^\s]+/;
 const ADDON_SUFFIX = / \(\+[^)]*\)/;
 
-/** True when this prose carries a dollar figure. */
+/* Currency amounts in prose. The original form is a leading symbol
+ * (`$15k`, `£20`). That misses LLM/hand-written wording, so we also
+ * catch a trailing symbol (`15 €`, fullwidth `＄15`), a currency code
+ * or the word "dollars" next to an amount (`USD 1200`, `1,200 dollars`),
+ * and a k/m suffix next to a money word (`15k fee`, `1.5m deal`). Plain
+ * numbers (`15 takes`, `BPM 120`) and money words alone (`USD`, `rate`)
+ * stay unflagged. */
+const MONEY_AMOUNT =
+  /[$£€＄]\s?\d|\d\s*[$£€＄]|\b(?:usd|eur|gbp|cad|aud)\s*[$£€＄]?\s*\d|\d[\d,]*(?:\.\d+)?\s*(?:usd|eur|gbp|cad|aud)\b|\d[\d,]*(?:\.\d+)?\s*dollars?\b|\bdollars?\s+\d|\d+(?:\.\d+)?\s?[km]\b\s+(?:fee|rate|deal|invoice|payment|deposit|balance|quote|payout|revenue|price|cost|billing|billed)\b|\b(?:fee|rate|deal|invoice|payment|deposit|balance|quote|payout|revenue|price|cost|billing|billed)\b(?:\s+of)?\s+\d+(?:\.\d+)?\s?[km]\b/i;
+
+/** True when this prose carries a currency amount. */
 export function mentionsMoney(...text: Array<string | undefined | null>): boolean {
-  return text.some((t) => !!t && DOLLARS.test(t));
+  return text.some((t) => !!t && MONEY_AMOUNT.test(t));
 }
 
 /** Activity rows without the money this caller may not see. Same rows back for
