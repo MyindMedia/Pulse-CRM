@@ -5,10 +5,10 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import { useUser } from "@clerk/nextjs";
 import { PulseLogo } from "@/components/brand/pulse-logo";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { cn } from "@/lib/utils";
+import { hasClerkSessionHint } from "@/lib/marketing-routes";
 
 /* Section links point at the homepage. On "/" they stay bare hashes so the
    smooth-scroll handler keeps them; on any other marketing page (/pricing)
@@ -27,8 +27,8 @@ function useLinks() {
   );
 }
 
-// Clerk is only mounted when configured; in demo mode there is no provider, so
-// the useUser hook would throw. Gate the auth-aware nav behind this flag.
+// Clerk is not mounted on marketing pages, so the nav cannot call useUser. It
+// reads Clerk's __client_uat cookie instead, and only when Clerk is configured.
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 const ghostCls =
@@ -47,10 +47,14 @@ function LoggedOutCtas() {
 }
 
 /** Auth-aware nav CTAs. Signed-in visitors get "Go to dashboard"; everyone else
- *  (including while Clerk is still loading) sees Log in / Get started. */
+ *  (and the server render, and the first client render) sees Log in / Get
+ *  started. "Log in" is a plain link to /sign-in. */
 function AuthCtas() {
-  const { isLoaded, isSignedIn } = useUser();
-  if (isLoaded && isSignedIn) {
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => {
+    setSignedIn(hasClerkSessionHint(document.cookie));
+  }, []);
+  if (signedIn) {
     return <Link href="/dashboard" className={goldCls}>Go to dashboard</Link>;
   }
   return <LoggedOutCtas />;
