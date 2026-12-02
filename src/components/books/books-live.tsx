@@ -2,22 +2,21 @@
 
 import * as React from "react";
 import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
-import type { Id } from "@convex/_generated/dataModel";
-import type { FunctionArgs } from "convex/server";
 import { api } from "@convex/_generated/api";
+import { booksLedger, type JournalServerFilter, type LedgerAccountId } from "@/lib/books/ledger-api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BooksReport, type BooksJournalState } from "./books-report";
 import type { JournalEntryRow } from "@/lib/books/types";
 import type { JournalFilter } from "@/lib/books/view";
 
-type ServerFilter = NonNullable<FunctionArgs<typeof api.ledger.journal>["filter"]>;
+type ServerFilter = JournalServerFilter;
 
 /** The client filter mapped to the ledger's filter argument. Empty values are
  *  dropped so an unset filter never matches nothing. */
 function toServerFilter(f: JournalFilter): ServerFilter {
   const out: ServerFilter = {};
   if (f.text?.trim()) out.text = f.text.trim();
-  if (f.accountId) out.accountId = f.accountId as Id<"ledgerAccounts">;
+  if (f.accountId) out.accountId = f.accountId as LedgerAccountId;
   if (f.paymentKind) out.paymentKind = f.paymentKind as ServerFilter["paymentKind"];
   if (f.receiptStatus) out.receiptStatus = f.receiptStatus;
   return out;
@@ -27,17 +26,17 @@ function toServerFilter(f: JournalFilter): ServerFilter {
 export function BooksLive() {
   const convex = useConvex();
   const org = useQuery(api.orgs.current);
-  const periods = useQuery(api.ledger.periods, {});
+  const periods = useQuery(booksLedger.periods, {});
   const [chosen, setChosen] = React.useState<string | null>(null);
   const period = chosen ?? periods?.[0]?.period ?? null;
   const [filter, setFilter] = React.useState<JournalFilter>({});
 
-  const statements = useQuery(api.ledger.statements, period ? { period } : "skip");
-  const accounts = useQuery(api.ledger.accounts, {});
-  const bank = useQuery(api.ledger.bankReconciliation, period ? { period } : "skip");
+  const statements = useQuery(booksLedger.statements, period ? { period } : "skip");
+  const accounts = useQuery(booksLedger.accounts, {});
+  const bank = useQuery(booksLedger.bankReconciliation, period ? { period } : "skip");
   const serverFilter = toServerFilter(filter);
   const journal = usePaginatedQuery(
-    api.ledger.journal,
+    booksLedger.journal,
     period ? { period, filter: serverFilter } : "skip",
     { initialNumItems: 25 },
   );
@@ -55,7 +54,7 @@ export function BooksLive() {
       const rows: JournalEntryRow[] = [];
       let cursor: string | null = null;
       for (let guard = 0; guard < 200; guard++) {
-        const page = (await convex.query(api.ledger.journal, {
+        const page = (await convex.query(booksLedger.journal, {
           period,
           filter: serverFilter,
           paginationOpts: { numItems: 200, cursor },

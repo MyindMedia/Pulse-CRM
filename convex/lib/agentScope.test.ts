@@ -179,7 +179,18 @@ describe("(b) only the Accounting modules reach the ledger", () => {
     "../opsBrain.ts",
     // Names the tables for the change log's Money filter; reads no rows.
     "../lib/changeAudit.ts",
+    // The Books report UI's single, read-only doorway to the ledger API
+    // (docs/LEDGER-API.md phase B). Checked below to name only the report queries.
+    "../../src/lib/books/ledger-api.ts",
   ]);
+
+  it("the Books UI reaches the ledger only through its read-only doorway", () => {
+    const text = sources["../../src/lib/books/ledger-api.ts"];
+    expect(text).toBeTruthy();
+    const named = new Set([...text.matchAll(/api\.ledger\.(\w+)/g)].map((m) => m[1]));
+    expect([...named].sort()).toEqual(["accounts", "bankReconciliation", "journal", "periods", "statements"]);
+    expect(text).not.toMatch(/useMutation|useAction|internal\.ledger|ctx\.db/);
+  });
 
   it("no other module reads or writes the ledger tables or calls the ledger API", () => {
     const hits = Object.entries(sources)

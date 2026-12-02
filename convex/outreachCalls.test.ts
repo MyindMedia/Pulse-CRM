@@ -13,11 +13,17 @@ const WS = "11111111-1111-1111-1111-111111111111";
 const MIN = 60_000;
 const LEAD = { id: "L1", full_name: "Mike Sims", email: "mike@studio.com", phone: "+14085551234", custom_fields: { pulse_automated_call_consent: true } };
 
-/** Next Tuesday 21:00 UTC (14:00 Los Angeles) at least a day after the real clock. */
+/** Next Tuesday 14:00 Los Angeles at least a day after the real clock.
+ *  Pinned to LA wall-clock time, not a fixed UTC hour: 21:00 UTC is 2 PM in
+ *  daylight time but 1 PM in standard time, which made the "5:00 PM" demo
+ *  time assertion fail every winter. */
 function tuesdayNoon(): number {
+  const laHour = (t: number) =>
+    Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" }).format(t));
   const d = new Date(Date.now() + 86_400_000);
   d.setUTCHours(21, 0, 0, 0);
   while (d.getUTCDay() !== 2 || d.getTime() < Date.now() + 86_400_000) d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCHours(d.getUTCHours() + (14 - laHour(d.getTime())));
   return d.getTime();
 }
 const NOW = tuesdayNoon();
