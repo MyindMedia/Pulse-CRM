@@ -423,3 +423,64 @@ describe("N1 agent.listApprovals: no invoice or money-bearing approvals without 
     expect(mo.some((r: { title: string }) => r.title === "Lock in Thursday mix")).toBe(true);
   });
 });
+
+describe("N2 songs.aiActivity: insights and artifact summaries go through redactInsights", () => {
+  it("drops money-bearing song insights and artifact summaries for the floor", async () => {
+    const { t, as, owner, sessionId, artistId } = await studio();
+    const songId = await owner.mutation(api.songs.create, { title: "Topline", artistId, kind: "single" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(sessionId, { songId });
+      await ctx.db.insert("insights", {
+        orgId: "pulse-demo",
+        kind: "opportunity",
+        title: "Quoted $15k fee on this song",
+        body: "Dana is waiting on a reply.",
+        entityType: "song",
+        entityId: songId as string,
+        status: "new",
+        severity: "opportunity",
+      });
+      await ctx.db.insert("insights", {
+        orgId: "pulse-demo",
+        kind: "recap",
+        title: "Mix notes from Tuesday",
+        body: "They wanted more guitar in the chorus.",
+        entityType: "song",
+        entityId: songId as string,
+        status: "new",
+        severity: "info",
+      });
+      await ctx.db.insert("aiArtifacts", {
+        orgId: "pulse-demo",
+        kind: "weekly_briefing",
+        title: "This week's briefing",
+        summary: "Revenue $42,000 this week, 3 overdue invoices",
+        source: "fallback",
+        status: "ready",
+        generatedAt: Date.now(),
+      });
+      await ctx.db.insert("aiArtifacts", {
+        orgId: "pulse-demo",
+        kind: "session_recap",
+        sessionId,
+        title: "Tuesday recap",
+        summary: "Tracked vocals and marked the punch list.",
+        source: "fallback",
+        status: "ready",
+        generatedAt: Date.now(),
+      });
+    });
+
+    const books = await owner.query(api.songs.aiActivity, { songId });
+    expect(books.insights.some((r: { title: string }) => r.title.includes("$15k"))).toBe(true);
+    expect(books.artifacts.some((r: { summary: string }) => r.summary.includes("$42,000"))).toBe(true);
+    expect(books.insights.some((r: { title: string }) => r.title === "Mix notes from Tuesday")).toBe(true);
+
+    const floor = await as("user_engineer").query(api.songs.aiActivity, { songId });
+    expect(floor.insights.some((r: { title: string }) => r.title === "Mix notes from Tuesday")).toBe(true);
+    expect(floor.artifacts.some((r: { title: string }) => r.title === "Tuesday recap")).toBe(true);
+    expect(JSON.stringify(floor)).not.toMatch(/\$\d/);
+    expect(floor.insights.some((r: { title: string }) => r.title.includes("$15k"))).toBe(false);
+    expect(floor.artifacts.some((r: { summary: string }) => /\$\d/.test(r.summary))).toBe(false);
+  });
+});

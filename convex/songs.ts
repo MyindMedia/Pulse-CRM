@@ -4,7 +4,7 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v } from "convex/values";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
-import { redactMoney, redactEach } from "./lib/money";
+import { redactMoney, redactEach, redactInsights, redactArtifacts } from "./lib/money";
 import { isReleasable } from "./lib/guardrails";
 
 const stageV = v.union(
@@ -238,11 +238,15 @@ export const aiActivity = query({
       await ctx.db.query("aiArtifacts").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()
     ).filter((a) => a.sessionId == null);
 
+    const sight = await currentMoneySight(ctx);
     const seen = new Set<string>();
-    const artifacts = [...sessionArtifacts, ...orgArtifacts]
-      .filter((a) => a.orgId === orgId && a.status !== "dismissed")
-      .filter((a) => (seen.has(a._id) ? false : (seen.add(a._id), true)))
-      .sort((a, b) => b.generatedAt - a.generatedAt)
+    const artifacts = redactArtifacts(
+      [...sessionArtifacts, ...orgArtifacts]
+        .filter((a) => a.orgId === orgId && a.status !== "dismissed")
+        .filter((a) => (seen.has(a._id) ? false : (seen.add(a._id), true)))
+        .sort((a, b) => b.generatedAt - a.generatedAt),
+      sight,
+    )
       .map((a) => ({
         _id: a._id,
         kind: a.kind,
@@ -256,7 +260,7 @@ export const aiActivity = query({
       }));
 
     // Insights pinned to this song or one of its sessions.
-    const insights = (
+    const pinned = (
       await ctx.db.query("insights").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()
     )
       .filter((i) => {
@@ -265,8 +269,8 @@ export const aiActivity = query({
         if (i.entityType === "session" && i.entityId && sessionIds.has(i.entityId)) return true;
         return false;
       })
-      .sort((a, b) => b._creationTime - a._creationTime)
-      .map((i) => ({
+      .sort((a, b) => b._creationTime - a._creationTime);
+    const insights = redactInsights(pinned, sight).map((i) => ({
         _id: i._id,
         kind: i.kind,
         title: i.title,
