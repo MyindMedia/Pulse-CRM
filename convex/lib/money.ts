@@ -229,3 +229,48 @@ export function redactInsights<T extends { kind?: string; title?: string; body?:
     (r) => !(r.kind && MONEY_INSIGHT_KIND.test(r.kind)) && !mentionsMoney(r.title, r.body, r.explanation),
   );
 }
+
+/** Agent-approval rows. Invoice/payment action types are always money.
+ *  We filter the row out rather than stripping amountCents: a floor
+ *  user must not approve a $4,200 invoice they cannot see, and a
+ *  dropped row matches redactInsights. Staff whose job is the
+ *  approval still see everything when they hold invoices.read; floor
+ *  roles still receive non-money work (schedule a session, deliver
+ *  files, a session email with no figure). A leftover *Cents key or a
+ *  mentionsMoney title/payload is also dropped, fail-closed. */
+const MONEY_APPROVAL_TYPE = /^(create_invoice|update_invoice)$/;
+
+function payloadHasMoney(payload: unknown): boolean {
+  if (payload == null) return false;
+  if (typeof payload === "string") return mentionsMoney(payload);
+  if (typeof payload !== "object") return false;
+  if (Array.isArray(payload)) return payload.some(payloadHasMoney);
+  for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
+    if (/cents$/i.test(k) && v != null) return true;
+    if (payloadHasMoney(v)) return true;
+  }
+  return false;
+}
+
+export function redactApprovals<
+  T extends { actionType?: string; title?: string; explanation?: string; proposedPayload?: unknown },
+>(rows: T[], sight: MoneySight): T[] {
+  if (sight.money) return rows;
+  return rows.filter(
+    (r) =>
+      !(r.actionType && MONEY_APPROVAL_TYPE.test(r.actionType)) &&
+      !mentionsMoney(r.title, r.explanation) &&
+      !payloadHasMoney(r.proposedPayload),
+  );
+}
+
+/** AI artifact cards: drop a money-bearing title/summary/body, same
+ *  rule as insights. There is no reliable money-kind flag (weekly
+ *  briefings mix studio notes with revenue). */
+export function redactArtifacts<T extends { kind?: string; title?: string; summary?: string; body?: string }>(
+  rows: T[],
+  sight: MoneySight,
+): T[] {
+  if (sight.money) return rows;
+  return rows.filter((r) => !mentionsMoney(r.title, r.summary, r.body));
+}

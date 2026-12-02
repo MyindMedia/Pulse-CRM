@@ -377,3 +377,49 @@ describe("mentionsMoney: amounts written without a leading $", () => {
     expect(mentionsMoney("$ per hour")).toBe(false);
   });
 });
+
+describe("N1 agent.listApprovals: no invoice or money-bearing approvals without invoices.read", () => {
+  it("filters money approvals for the floor and keeps job-relevant non-money ones", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const row = (
+        actionType: "create_invoice" | "update_invoice" | "schedule_session" | "send_email" | "deliver_files",
+        title: string,
+        explanation: string,
+        proposedPayload: Record<string, unknown>,
+      ) =>
+        ctx.db.insert("agentApprovals", {
+          orgId: "pulse-demo",
+          actionType,
+          title,
+          explanation,
+          proposedPayload,
+          riskLevel: "medium",
+          status: "pending",
+          createdAt: Date.now(),
+        });
+      await row("create_invoice", "Invoice Nova $4,200", "Bill $4,200 balance", { amountCents: 420000 });
+      await row("update_invoice", "Update the Nova invoice", "Adjust the remaining balance", { amountCents: 150000 });
+      await row("send_email", "Bill the remaining balance", "Send the invoice email for $4,200", { to: "nova@x.com", subject: "Invoice", body: "Please pay $4,200" });
+      await row("schedule_session", "Lock in Thursday mix", "Confirm the room and time.", { startTime: Date.now() + 86_400_000 });
+      await row("deliver_files", "Send the stems", "The mix is ready.", { files: ["stems.zip"] });
+    });
+
+    const books = await owner.query(api.agent.listApprovals, {});
+    expect(books.some((r: { title: string }) => r.title.includes("Invoice Nova"))).toBe(true);
+    expect(books.some((r: { proposedPayload?: { amountCents?: number } }) => r.proposedPayload?.amountCents === 420000)).toBe(true);
+    expect(books.some((r: { title: string }) => r.title === "Lock in Thursday mix")).toBe(true);
+
+    const floor = await as("user_engineer").query(api.agent.listApprovals, {});
+    expect(floor.some((r: { title: string }) => r.title === "Lock in Thursday mix")).toBe(true);
+    expect(floor.some((r: { title: string }) => r.title === "Send the stems")).toBe(true);
+    expect(floor.some((r: { actionType: string }) => r.actionType === "create_invoice" || r.actionType === "update_invoice")).toBe(false);
+    expect(JSON.stringify(floor)).not.toMatch(/\$\d/);
+    expect(floor.some((r: { proposedPayload?: { amountCents?: number } }) => "amountCents" in (r.proposedPayload ?? {}))).toBe(false);
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    const mo = await as("user_manager").query(api.agent.listApprovals, {});
+    expect(mo.some((r: { actionType: string }) => r.actionType === "create_invoice")).toBe(false);
+    expect(mo.some((r: { title: string }) => r.title === "Lock in Thursday mix")).toBe(true);
+  });
+});

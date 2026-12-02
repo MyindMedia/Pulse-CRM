@@ -5,7 +5,7 @@ import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrg, currentActor, currentMoneySight } from "./lib/tenant";
-import { redactInsights } from "./lib/money";
+import { redactInsights, redactApprovals } from "./lib/money";
 import { requireCapability } from "./lib/access";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
@@ -192,11 +192,12 @@ export const listApprovals = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentApprovals")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(40);
+    return redactApprovals(rows, await currentMoneySight(ctx));
   },
 });
 
