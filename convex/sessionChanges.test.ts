@@ -104,11 +104,14 @@ describe("change approvals: switch off", () => {
       id, startTime: BASE + 24 * HOUR, endTime: BASE + 26 * HOUR,
     });
     expect(res.proposed).toBeUndefined();
-    expect(res.rateCents).toBe(20_000);
+    // The engineer's answer carries no figure (no invoices.read); the write still repriced the row.
+    expect(res.rateCents).toBeUndefined();
+    expect((await getSession(s, id))?.rateCents).toBe(20_000);
     expect((await getSession(s, id))?.startTime).toBe(BASE + 24 * HOUR);
 
     const ext = await s.as.other.mutation(api.sessions.extend, { id, addMinutes: 60 });
-    expect(ext.rateCents).toBe(30_000);
+    expect(ext.rateCents).toBeUndefined();
+    expect((await getSession(s, id))?.rateCents).toBe(30_000);
     const eng = await s.as.other.mutation(api.sessions.assignEngineer, { sessionId: id, engineerId: s.ids.third });
     expect(eng).toEqual({ staffingWarning: null });
     await s.as.manager.mutation(api.sessions.setStatus, { id, status: "cancelled" });

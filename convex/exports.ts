@@ -1,6 +1,7 @@
 import { type MutationCtx } from "./_generated/server";
 import { mutation } from "./functions";
-import { currentOrgWithCapability } from "./lib/tenant";
+import { currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { redactActivity } from "./lib/money";
 import { periodFor } from "./usage";
 
 /* ============================================================
@@ -177,11 +178,14 @@ export const activityCsv = mutation({
   args: {},
   handler: async (ctx): Promise<{ filename: string; csv: string }> => {
     const orgId = await currentOrgWithCapability(ctx, "activity.read", undefined, { allowLocked: true });
-    const events = await ctx.db
-      .query("activity")
-      .withIndex("by_org", (q) => q.eq("orgId", orgId))
-      .order("desc")
-      .collect();
+    const events = redactActivity(
+      await ctx.db
+        .query("activity")
+        .withIndex("by_org", (q) => q.eq("orgId", orgId))
+        .order("desc")
+        .collect(),
+      await currentMoneySight(ctx),
+    );
     const csv = toCsv(
       ["When", "Kind", "Summary", "Actor", "EntityType", "EntityId"],
       events.map((e) => [

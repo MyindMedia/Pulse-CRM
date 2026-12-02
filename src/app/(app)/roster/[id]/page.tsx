@@ -54,6 +54,7 @@ import { artistTypeLabel } from "@/components/roster/constants";
 import { SessionLink, InvoiceLink } from "@/components/shell/entity-link";
 import { useOpenInvoice } from "@/lib/use-open-invoice";
 import { useOpenSession } from "@/lib/use-open-session";
+import { useCapabilities } from "@/lib/use-capabilities";
 
 /* ── Social link helpers ───────────────────────────────────── */
 
@@ -87,6 +88,7 @@ function outstandingHint(invoices: { status: string; dueDate: number }[]): strin
 /* ── Page ──────────────────────────────────────────────────── */
 
 export default function ArtistDetailPage() {
+  const { canSeeClientMoney } = useCapabilities();
   const { id } = useParams<{ id: string }>();
   const openInvoice = useOpenInvoice();
   const artistId = id as Id<"artists">;
@@ -251,13 +253,15 @@ export default function ArtistDetailPage() {
 
       {/* Stat tiles */}
       <div className="rise-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile
-          label="Lifetime value"
-          value={<CountUp to={data.lifetimeValueCents} format={(n) => money(n, { compact: true })} />}
-          icon={DollarSign}
-          accent
-          onClick={data.outstandingCents !== null && data.invoices.length > 0 ? () => setTab("invoices") : undefined}
-        />
+        {canSeeClientMoney && (
+          <StatTile
+            label="Lifetime value"
+            value={<CountUp to={data.lifetimeValueCents} format={(n) => money(n, { compact: true })} />}
+            icon={DollarSign}
+            accent
+            onClick={data.outstandingCents !== null && data.invoices.length > 0 ? () => setTab("invoices") : undefined}
+          />
+        )}
         <StatTile
           label="Sessions"
           value={<CountUp to={data.sessionCount} />}

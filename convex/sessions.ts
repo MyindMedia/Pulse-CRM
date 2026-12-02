@@ -901,6 +901,16 @@ export async function applyReschedule(
   return { rateCents: newRate, startTime, endTime };
 }
 
+/** A mutation's answer without the figure, for a caller who may not see client
+ *  money. The write still happened; only the number is withheld. */
+async function floorView<T extends { rateCents?: number; addOnTotalCents?: number }>(ctx: MutationCtx, result: T): Promise<T> {
+  if ((await currentMoneySight(ctx)).money) return result;
+  const rest = { ...result };
+  delete rest.rateCents;
+  delete rest.addOnTotalCents;
+  return rest;
+}
+
 /** Move a session to a new window (drag-to-reschedule / manual edit). Gated
  *  `sessions.edit`; conflict-checked; recomputes the by-duration rate. */
 export const reschedule = mutation({
@@ -908,7 +918,7 @@ export const reschedule = mutation({
   handler: async (
     ctx,
     { id, startTime, endTime },
-  ): Promise<DirectOr<{ rateCents: number; startTime: number; endTime: number }>> => {
+  ): Promise<DirectOr<{ rateCents?: number; startTime: number; endTime: number }>> => {
     const orgId = await currentOrgWithCapability(ctx, "sessions.edit");
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) throw new Error("Not found");
@@ -917,7 +927,7 @@ export const reschedule = mutation({
       if (endTime <= startTime) throw new Error("The session must end after it starts.");
       return proposeChange(ctx, { orgId, session: s, actor: proposer, proposed: { startTime, endTime } });
     }
-    return applyReschedule(ctx, orgId, s, startTime, endTime);
+    return floorView(ctx, await applyReschedule(ctx, orgId, s, startTime, endTime));
   },
 });
 
@@ -929,7 +939,7 @@ export const extend = mutation({
   handler: async (
     ctx,
     { id, addMinutes },
-  ): Promise<DirectOr<{ rateCents: number; startTime: number; endTime: number }>> => {
+  ): Promise<DirectOr<{ rateCents?: number; startTime: number; endTime: number }>> => {
     const orgId = await currentOrgWithCapability(ctx, "sessions.edit");
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) throw new Error("Not found");
@@ -941,7 +951,7 @@ export const extend = mutation({
       if (endTime <= s.startTime) throw new Error("The session must end after it starts.");
       return proposeChange(ctx, { orgId, session: s, actor: proposer, proposed: { endTime } });
     }
-    return applyReschedule(ctx, orgId, s, s.startTime, endTime);
+    return floorView(ctx, await applyReschedule(ctx, orgId, s, s.startTime, endTime));
   },
 });
 
@@ -952,6 +962,7 @@ export const gearOptions = query({
   args: { id: v.id("sessions") },
   handler: async (ctx, { id }) => {
     const orgId = await currentOrg(ctx);
+    const sight = await currentMoneySight(ctx);
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) return [];
     const around = await ctx.db
@@ -973,7 +984,8 @@ export const gearOptions = query({
           id: e._id,
           name: e.name,
           category: e.category,
-          priceCents: e.rentalPriceCents ?? 0,
+          // A rental price is client money (invoices.read); the floor sees the gear, not the price.
+          ...(sight.money ? { priceCents: e.rentalPriceCents ?? 0 } : {}),
           alreadyOn: already.has(e._id),
           available: !already.has(e._id) && gearAvailable(e, booked),
         };
@@ -1026,7 +1038,7 @@ export const addGear = mutation({
       entityId: id,
       accent: "info",
     });
-    return { rateCents: s.rateCents + priceCents, addOnTotalCents: addOnsTotalCents(addOns) };
+    return floorView(ctx, { rateCents: s.rateCents + priceCents, addOnTotalCents: addOnsTotalCents(addOns) });
   },
 });
 

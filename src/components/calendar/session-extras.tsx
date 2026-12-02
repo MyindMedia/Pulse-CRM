@@ -5,6 +5,7 @@ import { useConvex, useMutation, useQuery, useAction } from "convex/react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { toast } from "sonner";
+import { useCapabilities } from "@/lib/use-capabilities";
 import {
   AudioLines,
   ClipboardList,
@@ -107,6 +108,8 @@ export function SpecialRequestsPanel({ session }: { session: RequestsSession }) 
   const addOns = session.addOns ?? [];
   const services = session.serviceAddOns ?? [];
   const empty = !fromForm && !gear && addOns.length === 0 && services.length === 0;
+  // Gear and service names are floor work; their prices are client money.
+  const { canSeeClientMoney } = useCapabilities();
   return (
     <section className={SECTION} aria-label="Special requests">
       <SectionTitle icon={Sparkles}>Special requests</SectionTitle>
@@ -133,7 +136,7 @@ export function SpecialRequestsPanel({ session }: { session: RequestsSession }) 
                   <span className="min-w-0 truncate text-bone">{a.name}</span>
                   <span className="flex shrink-0 items-center gap-2">
                     <Badge tone="neutral">Gear</Badge>
-                    {a.priceCents !== undefined && <span className="font-meta text-xs text-steel">{money(a.priceCents)}</span>}
+                    {canSeeClientMoney && a.priceCents !== undefined && <span className="font-meta text-xs text-steel">{money(a.priceCents)}</span>}
                   </span>
                 </li>
               ))}
@@ -142,7 +145,7 @@ export function SpecialRequestsPanel({ session }: { session: RequestsSession }) 
                   <span className="min-w-0 truncate text-bone">{a.label}</span>
                   <span className="flex shrink-0 items-center gap-2">
                     <Badge tone="neutral">Service</Badge>
-                    {a.amountCents !== undefined && <span className="font-meta text-xs text-steel">{money(a.amountCents)}</span>}
+                    {canSeeClientMoney && a.amountCents !== undefined && <span className="font-meta text-xs text-steel">{money(a.amountCents)}</span>}
                   </span>
                 </li>
               ))}
@@ -526,8 +529,9 @@ const PREP_LABEL: Record<string, string> = {
 
 /** Invoices raised for this booking, each one opens the invoice modal. */
 export function SessionInvoicesPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
+  const { canSeeClientMoney } = useCapabilities();
   const extras = useQuery(api.sessionDetail.extras, { sessionId });
-  if (!extras || !extras.seesMoney) return null;
+  if (!canSeeClientMoney || !extras || !extras.seesMoney) return null;
   return (
     <section className={SECTION} aria-label="Invoices">
       <SectionTitle icon={Receipt}>Invoices</SectionTitle>

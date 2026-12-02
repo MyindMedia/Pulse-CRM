@@ -58,6 +58,7 @@ export const stock = query({
   args: { q: v.optional(v.string()), onlyFree: v.optional(v.boolean()) },
   handler: async (ctx, { q, onlyFree }) => {
     const orgId = await currentOrgWithCapability(ctx, "patch.read");
+    const money = (await currentMoneySight(ctx)).money;
     const rows = await ctx.db
       .query("equipment")
       .withIndex("by_org_category", (qq) => qq.eq("orgId", orgId).eq("category", "cable"))
@@ -95,7 +96,8 @@ export const stock = query({
           condition: row.condition ?? null,
           status: row.status,
           installedInRoomId: row.installedInRoomId ?? null,
-          currentValueCents: row.currentValueCents,
+          // Gear value is client money (invoices.read), same rule as equipment.
+          ...(money ? { currentValueCents: row.currentValueCents } : {}),
         };
       })
       .filter((row) => (onlyFree ? row.free > 0 : true))
@@ -108,6 +110,7 @@ export const stockSummary = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrgWithCapability(ctx, "patch.read");
+    const money = (await currentMoneySight(ctx)).money;
     const rows = await ctx.db
       .query("equipment")
       .withIndex("by_org_category", (q) => q.eq("orgId", orgId).eq("category", "cable"))
@@ -134,7 +137,7 @@ export const stockSummary = query({
       inUse,
       free: Math.max(0, units - inUse),
       unspecified,
-      valueCents,
+      valueCents: money ? valueCents : null,
     };
   },
 });
@@ -843,6 +846,7 @@ export const stockItem = query({
   args: { id: v.id("equipment") },
   handler: async (ctx, { id }) => {
     const orgId = await currentOrgWithCapability(ctx, "patch.read");
+    const money = (await currentMoneySight(ctx)).money;
     const item = await ctx.db.get(id);
     if (!item || item.orgId !== orgId || item.category !== "cable") return null;
 
@@ -858,8 +862,7 @@ export const stockItem = query({
       name: item.name,
       spec: item.cableSpec ?? null,
       quantity: item.quantity ?? 1,
-      purchaseCents: item.purchaseCents,
-      currentValueCents: item.currentValueCents,
+      ...(money ? { purchaseCents: item.purchaseCents, currentValueCents: item.currentValueCents } : {}),
       condition: item.condition ?? null,
       notes: item.notes ?? null,
       status: item.status,

@@ -3,7 +3,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, mutation } from "./functions";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { resolveViewer } from "./lib/access";
+import { resolveViewer, requireCapability } from "./lib/access";
 import { requireRoyalties, royaltiesSwitchOn } from "./lib/royaltiesGate";
 import { orgHasFeature } from "./lib/entitlements";
 import { createUpload } from "./media";
@@ -41,6 +41,9 @@ async function royaltyAdmin(ctx: QueryCtx | MutationCtx): Promise<{ orgId: strin
   }
   if (!admin) throw new ConvexError({ code: "CAPABILITY_DENIED", message: "Only an owner or manager can work with royalties." });
   await requireRoyalties(ctx, admin.orgId);
+  // Amounts are client money: a manager with "Managers can see money" off
+  // has lost invoices.read and must not work the ledger.
+  await requireCapability(ctx, "invoices.read", { orgId: admin.orgId });
   return admin;
 }
 
@@ -53,7 +56,11 @@ export const status = query({
     if (!viewer || viewer.kind === "guest" || !viewer.orgId) return { available: false, reason: "off" as const };
     if (!(await royaltiesSwitchOn(ctx, viewer.orgId))) return { available: false, reason: "off" as const };
     if (!(await orgHasFeature(ctx, viewer.orgId, "royalties"))) return { available: false, reason: "upgrade" as const };
-    const admin = (viewer.kind === "studio_member" && (viewer.role === "owner" || viewer.role === "manager")) || viewer.kind === "agency_member";
+    const maySeeMoney = viewer.capabilities.has("invoices.read");
+    const admin =
+      maySeeMoney &&
+      ((viewer.kind === "studio_member" && (viewer.role === "owner" || viewer.role === "manager")) ||
+        viewer.kind === "agency_member");
     return admin ? { available: true, reason: null } : { available: false, reason: "role" as const };
   },
 });
