@@ -249,3 +249,108 @@ describe("L7 royalties: a manager with money off is refused, even though the rol
     expect(await as("u_owner").query(api.royalties.statements, {})).toEqual([]);
   });
 });
+
+describe("L8 insights.open and agent.listInsights: no dollar figures without invoices.read", () => {
+  it("drops money-kind and money-bearing insight prose for the floor, and keeps floor-safe rows", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const row = (kind: "recap" | "reengage" | "revenue" | "risk" | "opportunity", title: string, body: string) =>
+        ctx.db.insert("insights", {
+          orgId: "pulse-demo", kind, title, body, status: "new", severity: "info",
+        });
+      await row("opportunity", "Dana Whitfield shortlisted the topline at a $15k fee", "Follow up this week.");
+      await row("revenue", "Revenue is ahead of the monthly goal", "Keep the rooms booked.");
+      await row("risk", "Comp leakage: $8,000 given away", "Review comps.");
+      await row("recap", "Session notes from yesterday", "The band wanted more guitar.");
+      await ctx.db.insert("agentInsights", {
+        orgId: "pulse-demo",
+        title: "A $15k sync fee is moving",
+        explanation: "Dana shortlisted the topline.",
+        severity: "opportunity",
+        status: "active",
+        createdAt: Date.now(),
+      });
+      await ctx.db.insert("agentInsights", {
+        orgId: "pulse-demo",
+        title: "The mix notes are ready to send",
+        explanation: "Nothing about money in this one.",
+        severity: "info",
+        status: "active",
+        createdAt: Date.now(),
+      });
+    });
+
+    const ownerOpen = await owner.query(api.insights.open, {});
+    expect(ownerOpen.some((r: { title: string }) => r.title.includes("$15k"))).toBe(true);
+    expect(ownerOpen.some((r: { kind: string }) => r.kind === "revenue")).toBe(true);
+    const ownerAgent = await owner.query(api.agent.listInsights, {});
+    expect(ownerAgent.some((r: { title: string }) => r.title.includes("$15k"))).toBe(true);
+
+    const floor = as("user_engineer");
+    const open = await floor.query(api.insights.open, {});
+    expect(open.some((r: { title: string }) => r.title === "Session notes from yesterday")).toBe(true);
+    expect(JSON.stringify(open)).not.toMatch(/\$\d/);
+    expect(open.some((r: { kind: string }) => r.kind === "revenue")).toBe(false);
+    const listed = await floor.query(api.agent.listInsights, {});
+    expect(listed.some((r: { title: string }) => r.title === "The mix notes are ready to send")).toBe(true);
+    expect(JSON.stringify(listed)).not.toMatch(/\$\d/);
+
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    expect(JSON.stringify(await as("user_manager").query(api.insights.open, {}))).not.toMatch(/\$\d/);
+  });
+});
+
+describe("L9 marketing/results.perPost: revenue is invoices.read, not just marketing.read", () => {
+  it("keeps clicks and bookings for an engineer, and drops revenueCents", async () => {
+    const { t, as, owner } = await studio();
+    const now = Date.now();
+    const postId = await t.run(async (ctx) => {
+      const post = await ctx.db.insert("socialPosts", {
+        orgId: "pulse-demo", template: "rate_promo", status: "published", caption: "Book this week",
+        media: [], accountIds: [], scheduledFor: now - 2 * 86_400_000, timezone: "UTC", ghlType: "post",
+        submittedBy: "user_owner", createdAt: now, updatedAt: now, publishedAt: now - 2 * 86_400_000,
+      });
+      await ctx.db.insert("bookingVisits", {
+        orgId: "pulse-demo", visitorKey: "v1", step: "page", day: "2026-11-28",
+        createdAt: now - 86_400_000, postId: post,
+      } as never);
+      await ctx.db.insert("bookingVisits", {
+        orgId: "pulse-demo", visitorKey: "v2", step: "booked", day: "2026-11-29",
+        createdAt: now - 86_400_000, postId: post, amountCents: 40000,
+      } as never);
+      return post;
+    });
+    const range = { from: now - 30 * 86_400_000, to: now + 86_400_000 };
+    const books = (await owner.query(api.marketing.results.perPost, range)).find((r) => r.postId === postId);
+    expect(books?.clicks).toBe(1);
+    expect(books?.bookings).toBe(1);
+    expect(books?.revenueCents).toBe(40000);
+
+    const floor = (await as("user_engineer").query(api.marketing.results.perPost, range)).find((r) => r.postId === postId);
+    expect(floor?.clicks).toBe(1);
+    expect(floor?.bookings).toBe(1);
+    expect(floor && "revenueCents" in floor).toBe(false);
+  });
+});
+
+describe("L10 payouts.settings: point value is insights.read (the books)", () => {
+  it("omits pointValueCents for staff without the books, and keeps autoPayouts", async () => {
+    const { t, as, owner } = await studio();
+    await t.run(async (ctx) => {
+      const org = (await ctx.db.query("orgs").withIndex("by_org", (q) => q.eq("orgId", "pulse-demo")).first())!;
+      await ctx.db.patch(org._id, { autoPayouts: true, pointValueCents: 5000 });
+    });
+    const books = await owner.query(api.payouts.settings, {});
+    expect(books.autoPayouts).toBe(true);
+    expect(books.pointValueCents).toBe(5000);
+
+    const floor = await as("user_engineer").query(api.payouts.settings, {});
+    expect(floor.autoPayouts).toBe(true);
+    expect("pointValueCents" in floor).toBe(false);
+
+    // A pay figure belongs to insights.read (the books), not invoices.read alone.
+    await owner.mutation(api.orgs.setManagersSeeMoney, { enabled: false });
+    const mo = await as("user_manager").query(api.payouts.settings, {});
+    expect("pointValueCents" in mo).toBe(false);
+  });
+});
