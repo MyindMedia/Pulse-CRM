@@ -128,8 +128,11 @@ export function StudiosBrowser({
                     <img
                       src={l.heroUrl}
                       alt=""
+                      width={1280}
+                      height={720}
                       className="h-32 w-full object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                   )}
                   <div className="flex flex-1 flex-col gap-2 p-4">
@@ -138,8 +141,11 @@ export function StudiosBrowser({
                         <img
                           src={l.logoUrl}
                           alt=""
+                          width={96}
+                          height={96}
                           className="size-9 shrink-0 rounded-md object-contain"
                           loading="lazy"
+                          decoding="async"
                         />
                       )}
                       <div className="min-w-0">
