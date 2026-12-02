@@ -194,3 +194,29 @@ export function redactMessages<T extends { kind?: string; subject?: string; body
     (r) => !(r.kind && /^(payment|invoice|balance|deposit|package|session\.paylink|booking\.deposit)/.test(r.kind)) && !mentionsMoney(r.subject, r.body),
   );
 }
+
+
+/** Insights and agent-insight rows. There is no complete money-kind flag
+ *  (kind "revenue" is one, but "risk" / "opportunity" also carry fees and
+ *  comps, and agent insights have no kind at all), so a dropped row is the
+ *  rule: better than a redacted "$15k" that still points at a fee. We drop
+ *    1. kind "revenue" (the only kind that is always money, even with no $);
+ *    2. any remaining row whose title, body or explanation prints a currency
+ *       amount (`mentionsMoney`). That is the fallback that catches
+ *       "shortlisted the topline at a $15k fee" and "Comp leakage: $8,000". */
+// Drop money-bearing insight rows rather than regex-redact figures in
+// place. "revenue" is the only always-money kind, but risk/opportunity
+// (and agent insights with no kind) embed fees and comps in prose; a
+// dropped row is better than a half-redacted "$15k fee", same rule as
+// redactActivity. Kind flag first, mentionsMoney as the fallback.
+const MONEY_INSIGHT_KIND = /^(revenue)$/;
+
+export function redactInsights<T extends { kind?: string; title?: string; body?: string; explanation?: string }>(
+  rows: T[],
+  sight: MoneySight,
+): T[] {
+  if (sight.money) return rows;
+  return rows.filter(
+    (r) => !(r.kind && MONEY_INSIGHT_KIND.test(r.kind)) && !mentionsMoney(r.title, r.body, r.explanation),
+  );
+}

@@ -4,7 +4,8 @@ import type { QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { currentOrg, currentActor } from "./lib/tenant";
+import { currentOrg, currentActor, currentMoneySight } from "./lib/tenant";
+import { redactInsights } from "./lib/money";
 import { requireCapability } from "./lib/access";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
@@ -177,11 +178,13 @@ export const listInsights = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentInsights")
       .withIndex("by_org_status", (q) => q.eq("orgId", orgId).eq("status", "active"))
       .order("desc")
       .take(20);
+    // Same rule as insights.open: drop rows whose prose carries a figure.
+    return redactInsights(rows, await currentMoneySight(ctx));
   },
 });
 
