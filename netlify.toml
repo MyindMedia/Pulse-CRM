@@ -19,6 +19,14 @@
   status = 302
   force = true
 
+# Same destination for the trailing-slash form, which used to fall through to
+# the app and land on /sign-in.
+[[redirects]]
+  from = "/demo/"
+  to = "https://go.studiopulse.tech/demo"
+  status = 302
+  force = true
+
 # Contact card on /booked ("Save the number"): iOS and Android only offer
 # "Add to contacts" when it is served as a vCard.
 [[headers]]
@@ -26,3 +34,11 @@
   [headers.values]
     Content-Type = "text/vcard; charset=utf-8"
     Content-Disposition = "attachment; filename=\"Pulse.vcf\""
+
+# Content-hashed build output (JS, CSS, fonts, images): safe to cache for a year.
+# Next sets this itself when it serves the files, but Netlify serves them from
+# its CDN, so say it here as well. Security headers live in next.config.ts.
+[[headers]]
+  for = "/_next/static/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
