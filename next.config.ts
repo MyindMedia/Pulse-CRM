@@ -11,7 +11,7 @@ import { R2_PUBLIC_URL } from "./src/lib/media";
 const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
   { key: "Permissions-Policy", value: "geolocation=(), browsing-topics=()" },
 ];
 const FRAME_HEADERS = [

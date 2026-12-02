@@ -1,5 +1,5 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { NextRequest, NextResponse, type NextFetchEvent } from "next/server";
 import { IS_STAGING } from "@/lib/deploy-env";
 import {
   PRIMARY_ORIGIN,
@@ -44,6 +44,7 @@ const isPublicRoute = createRouteMatcher([
   "/terms",
   "/support", // the App Store listing's support URL - App Review opens it signed out
   "/mobile", // the App Store download page - must be reachable signed out and scrapeable
+  "/mobile/(.*)", // its social card (opengraph-image, twitter-image) — a bare "/mobile" does not cover these
   "/.well-known/apple-app-site-association", // iOS Universal Link verification
   "/plaid/oauth", // native bank OAuth returns without requiring a web login
   "/google/callback", // Google OAuth return: forwards to Convex, which redirects into the app
@@ -96,6 +97,16 @@ const isPublicRoute = createRouteMatcher([
   "/mypulse/(.*)",
   "/__clerk(.*)", // satellite Frontend API proxy - handled by frontendApiProxy
 ]);
+
+
+/** Whether a signed-out request should skip auth.protect(). Used by tests;
+ *  scrapers hit these paths on Clerk-keyed builds and a 307 to /sign-in
+ *  hands them the login page instead of the image. */
+export function isPublicPath(pathname: string): boolean {
+  const url = new URL(pathname, "https://studiopulse.tech");
+  return isPublicRoute(new NextRequest(url));
+}
+
 
 const handler = CLERK_ENABLED
   ? clerkMiddleware(
