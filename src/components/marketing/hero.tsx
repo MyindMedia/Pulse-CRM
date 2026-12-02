@@ -402,7 +402,6 @@ export function Hero() {
                 <span className="sr-only">Pulse</span>
                 <picture style={{ display: "contents" }}>
                   <source type="image/webp" srcSet="/pulse-logo-main.webp" />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/pulse-logo-main.png"
                     alt=""
@@ -466,7 +465,6 @@ export function Hero() {
               <picture style={{ display: "contents" }}>
                 <source type="image/avif" srcSet={deskSrcSet("avif")} sizes={DESK_SIZES} />
                 <source type="image/webp" srcSet={deskSrcSet("webp")} sizes={DESK_SIZES} />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={DESK_IMG_SRC}
                   srcSet={deskSrcSet("webp")}

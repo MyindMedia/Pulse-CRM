@@ -125,6 +125,7 @@ export function StudiosBrowser({
                   className="group flex h-full flex-col overflow-hidden rounded-lg border border-graphite/50 bg-coal-2 transition-colors hover:border-gold/50"
                 >
                   {l.heroUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={l.heroUrl}
                       alt=""
@@ -138,6 +139,7 @@ export function StudiosBrowser({
                   <div className="flex flex-1 flex-col gap-2 p-4">
                     <div className="flex items-start gap-3">
                       {l.logoUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={l.logoUrl}
                           alt=""

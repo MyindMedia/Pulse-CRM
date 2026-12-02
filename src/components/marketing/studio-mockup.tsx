@@ -257,7 +257,6 @@ export function StudioMockup({ priority = false }: { priority?: boolean } = {}) 
           style={{ transformOrigin: "0 0", opacity: ready ? 1 : 0 }}
         >
           {reduced ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <picture style={{ display: "contents" }}>
               <source type="image/webp" srcSet={POSTER_WEBP_SET} sizes={POSTER_SIZES} />
               <img
