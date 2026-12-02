@@ -52,7 +52,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { money, longDate, timeOfDay, duration } from "@/lib/format";
-import { SESSION_STATUS, meta, serviceLabel, titleCase } from "@/lib/labels";
+import { SESSION_STATUS, meta, serviceLabel } from "@/lib/labels";
 import { PaymentPanel } from "@/components/bookings/payment-panel";
 import { statusColor } from "./constants";
 import { ChecklistsPanel } from "./checklists-panel";
