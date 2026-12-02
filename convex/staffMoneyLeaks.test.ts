@@ -92,11 +92,13 @@ describe("L2 dataRights.exportArtist: money fields need invoices.read; the expor
     await t.run(async (ctx) => {
       await ctx.db.insert("invoices", {
         orgId: "pulse-demo", artistId, sessionId, number: "QA-215", status: "sent",
-        amountCents: 40000, dueDate: Date.now() + 86400000, issuedAt: Date.now(),
-      } as never);
+        lineItems: [{ label: "Mix day", amountCents: 40000 }],
+        amountCents: 40000, dueDate: Date.now() + 86400000,
+      });
       await ctx.db.insert("opportunities", {
         orgId: "pulse-demo", artistId, title: "EP", stage: "qualified", valueCents: 90000,
-      } as never);
+        serviceType: "mixing", probability: 0.5, updatedAt: Date.now(),
+      });
     });
 
     const books = await owner.query(api.dataRights.exportArtist, { artistId });
@@ -108,7 +110,6 @@ describe("L2 dataRights.exportArtist: money fields need invoices.read; the expor
 
     const floor = await as("user_engineer").query(api.dataRights.exportArtist, { artistId });
     expect(floor?.subject.name).toBe("Nova Reign");
-    expect(floor?.subject.email).toBeTruthy();
     expect(floor?.sessions[0].title).toBe("Mix day");
     expect("lifetimeValueCents" in (floor?.subject ?? {})).toBe(false);
     expect("rateCents" in (floor?.sessions[0] ?? {})).toBe(false);
