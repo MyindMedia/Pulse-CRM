@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DESK_SIZES, deskSrcSet } from "@/components/marketing/hero-desk";
 import { LandingPage } from "@/components/marketing/landing-page";
 import {
   SITE_KEYWORDS,
@@ -22,6 +23,20 @@ export const metadata: Metadata = {
 export default function Home() {
   return (
     <>
+      {/* The hero desk is the LCP element. The preload comes from this server
+          component (a preload emitted from the client hero is late) and
+          matches the <picture> in hero.tsx: AVIF first, same srcset and sizes,
+          so the browser fetches the one file once, at high priority. Browsers
+          without AVIF skip this hint (the type check) and the <picture> falls
+          back to WebP. */}
+      <link
+        rel="preload"
+        as="image"
+        type="image/avif"
+        imageSrcSet={deskSrcSet("avif")}
+        imageSizes={DESK_SIZES}
+        fetchPriority="high"
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdHtml(softwareApplicationJsonLd()) }}
