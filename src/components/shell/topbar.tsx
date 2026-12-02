@@ -9,6 +9,8 @@ import { openCommandPalette } from "@/components/shell/command-palette";
 import { InsightsBell } from "@/components/shell/insights-bell";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { Brackets, useSlotRef } from "@/components/shell/page-header-slot";
+import { useCapabilities } from "@/lib/use-capabilities";
+import { paletteCopy } from "@/lib/palette";
 
 /* The top bar chassis (kit section 6.1): the page title and its caption, the
  * search well, then the page's own keys. The title and keys come from the
@@ -21,6 +23,10 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const current = activeNav(pathname);
   const titleRef = useSlotRef("title");
   const actionsRef = useSlotRef("actions");
+  // The search promises only what this person can actually search: invoices
+  // need invoices.read and the Payments module (spec 04).
+  const { can, loaded } = useCapabilities();
+  const copy = paletteCopy(loaded && can("invoices.read") && !(org?.disabledFeatures ?? []).includes("payments"));
 
   return (
     <header className="pl-card relative flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 lg:min-h-[76px] lg:flex-nowrap lg:gap-x-4 lg:px-6 lg:py-3">
@@ -43,17 +49,17 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
         type="button"
         onClick={openCommandPalette}
         className="pl-search hidden min-w-[200px] flex-1 md:flex"
-        aria-label="Search"
+        aria-label={copy.topbarLabel}
       >
         <Search className="size-4 shrink-0" />
-        <span className="truncate">Search clients, sessions, invoices</span>
+        <span className="truncate">{copy.well}</span>
         <kbd className="ml-auto hidden shrink-0 rounded-[4px] border border-hairline px-1.5 font-mono text-[10px] text-steel lg:inline">
           ⌘K
         </kbd>
       </button>
 
       <div className="flex items-center gap-2 md:contents">
-        <button type="button" onClick={openCommandPalette} className="pl-icon-key grid md:hidden" aria-label="Search">
+        <button type="button" onClick={openCommandPalette} className="pl-icon-key grid md:hidden" aria-label={copy.topbarLabel}>
           <Search className="size-4" />
         </button>
         <InsightsBell />
