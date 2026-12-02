@@ -51,7 +51,7 @@ export function DownloadBlock({ compact = false }: { compact?: boolean }) {
             title="App Store link for My Studio Pulse"
           />
         </div>
-        <p className="font-meta text-[0.625rem] uppercase leading-[1.6] tracking-[0.14em] text-slate">
+        <p className="font-meta text-[0.625rem] uppercase leading-[1.6] tracking-[0.14em] text-steel">
           Point your camera
           <br />
           at the code

@@ -62,7 +62,7 @@ export function Footer() {
         ))}
       </div>
 
-      <div className="chrome-meta mx-auto mt-12 flex max-w-6xl flex-col items-center justify-between gap-3 border-t border-graphite/50 pt-6 text-steel/70 sm:flex-row">
+      <div className="chrome-meta mx-auto mt-12 flex max-w-6xl flex-col items-center justify-between gap-3 border-t border-graphite/50 pt-6 text-steel sm:flex-row">
         <p>&copy; 2026 Pulse. All rights reserved.</p>
         <p>Pulse · v1.0</p>
       </div>
