@@ -8,8 +8,10 @@ import { PULSE_IOS_APP_URL } from "@/components/marketing/app-store";
 import { accessRows } from "@/components/marketing/plan-facts";
 import {
   SITE_KEYWORDS,
+  faqPageJsonLd,
   jsonLdHtml,
   mobileApplicationJsonLd,
+  organizationJsonLd,
   softwareApplicationJsonLd,
 } from "@/components/marketing/structured-data";
 import { PricingPlans } from "./plans";
@@ -85,11 +87,20 @@ export default function PricingPage() {
     <div className="theme-dark-island relative min-h-dvh overflow-x-hidden bg-ink text-bone">
       <script
         type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(organizationJsonLd()) }}
+      />
+      <script
+        type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdHtml(softwareApplicationJsonLd()) }}
       />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdHtml(mobileApplicationJsonLd()) }}
+      />
+      {/* The same questions and answers the FAQ section below shows. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(faqPageJsonLd(questions)) }}
       />
       <LandingNav />
 

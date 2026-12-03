@@ -199,6 +199,23 @@ describe("/pricing page", () => {
     expect(JSON.stringify(blocks)).not.toMatch(/\bcrm\b/i);
   });
 
+  it("FAQPage JSON-LD repeats the visible FAQ word for word", async () => {
+    const { faqs } = await import("./model");
+    const html = await renderPage();
+    const faq = jsonLdBlocks(html).find((b) => b["@type"] === "FAQPage") as {
+      mainEntity: { "@type": string; name: string; acceptedAnswer: { "@type": string; text: string } }[];
+    };
+    const shown = faqs();
+    expect(faq.mainEntity.map((q) => [q.name, q.acceptedAnswer.text])).toEqual(shown.map((f) => [f.q, f.a]));
+    const text = visibleText(html);
+    for (const q of faq.mainEntity) {
+      expect(text).toContain(q.name);
+      expect(text).toContain(q.acceptedAnswer.text);
+    }
+    const org = jsonLdBlocks(html).find((b) => b["@type"] === "Organization");
+    expect(org?.["@id"]).toBe("https://studiopulse.tech/#organization");
+  });
+
   it("has keywords, a canonical and a social card", async () => {
     const { metadata } = await import("./page");
     expect(metadata.keywords).toContain("recording studio management software");
