@@ -7,8 +7,8 @@
  * that authorizes the web app, not a second dialect of it that has to be kept
  * in step.
  */
-import { query } from "./_generated/server";
-import { internalMutation } from "./functions";
+
+import { internalMutation, query } from "./functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Id, TableNames } from "./_generated/dataModel";
@@ -263,6 +263,19 @@ export const pullChanges = query({
     const max = pageSize(limit);
     const since = parseCursor(cursor);
     const tag = mirrorSightTag(viewer);
+    // A cursor issued under another sight tag (an older mirror epoch such as
+    // m4 or m5, or a role change) is refused the way cursorIsUsable reports
+    // it: no changes, the same cursor back, and reset: true so the device
+    // re-snapshots instead of keeping rows fetched under the old rules.
+    if (since && since.tag !== tag) {
+      return {
+        changes: [] as { table: string; docId: string; op: string; ts: number; doc: Record<string, unknown> | null }[],
+        cursor: cursor ?? null,
+        isDone: true,
+        reset: true as const,
+        reason: "what this person may see has changed; re-snapshot",
+      };
+    }
 
     /* Ordered by `_creationTime`, not by `ts`.
        `ts` is stamped when the mutation RUNS, and a mutation commits some time
@@ -324,9 +337,12 @@ export const pullChanges = query({
       });
     }
 
+    // Every mirrored table, not only sessions and clientMessages: songs,
+    // projects and projectTasks carry walk-in contacts in free text too
+    // (QA #221 re-check of 98e02673). scrubMirrorDocs leaves other tables as is.
     if (!canSeeWalkInContacts(viewer.capabilities)) {
       for (const c of changes) {
-        if (!c.doc || (c.table !== "sessions" && c.table !== "clientMessages")) continue;
+        if (!c.doc) continue;
         c.doc = (await scrubMirrorDocs(ctx, orgId, viewer, c.table, [c.doc]))[0];
       }
     }

@@ -78,24 +78,55 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Separators people put between the digits of a phone number. */
-const PHONE_SEP = "[\\s.\\-\\u2013\\u2014()]*";
+/** Separators people put between the digits of a phone number. A slash is
+ *  only a separator when no space surrounds it ("555/0177"); " / " usually
+ *  separates unrelated items ("Room 555 / 0177"). */
+const PHONE_SEP = "(?:[\\s.\\-\\u2013\\u2014()]|(?<!\\s)/(?!\\s))*";
 
-/** A pattern that matches a phone number however its digits are grouped:
- *  5550177, 555-0177, 555 0177, 555.0177, (555) 0177, (555)0177, and for a
- *  10-digit number (415) 555-0142, 415.555.0142, +1 415 555 0142 and so on.
- *  Listing fixed forms missed the parenthesised 7-digit form "(555) 0177"
- *  (QA #221 re-check of 7dc1d7f, Low). Null when there are fewer than 7
- *  digits, so a short fragment never matches unrelated numbers. */
-export function phonePattern(phone: string | null | undefined): RegExp | null {
+function digitsBody(digits: string): string {
+  return [...digits].join(PHONE_SEP);
+}
+
+/** Patterns that match a phone number however its digits are grouped:
+ *  5550177, 555-0177, 555 0177, 555.0177, (555) 0177, 555/0177, and for a
+ *  10-digit number (415) 555-0142, 415.555.0142, +1 415 555 0142.
+ *  A leading country code 1 or +1 is part of the match for 7-digit numbers
+ *  too ("+1 555 0177", "15550177", "+15550177"), and a stored 10-digit
+ *  number also matches its 7-digit local form ("555-0142" for
+ *  415-555-0142). Empty when there are fewer than 7 digits, so a short
+ *  fragment never matches unrelated numbers. */
+export function phonePatterns(phone: string | null | undefined): RegExp[] {
   const digits = phone?.replace(/\D/g, "") ?? "";
-  if (digits.length < 7) return null;
+  if (digits.length < 7) return [];
   const local = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
-  const body = [...local].join(PHONE_SEP);
-  const country = local !== digits || local.length === 10 ? "(?:\\+?1" + PHONE_SEP + ")?" : "";
+  // Optional "+1" / "1" country code, then an optional "(" opening the first group.
+  // The country code only counts when it is not glued to a letter or digit
+  // before it, so the label in "F1 (555) 0177" is not swallowed.
+  const lead = "(?:(?<![A-Za-z\\d])\\+?1" + PHONE_SEP + ")?\\(?";
   // Not inside a longer run of digits (an id, an invoice number).
-  // A leading "(" around the first group goes with the number: "(555) 0177".
-  return new RegExp("(?<!\\d)" + country + "\\(?" + body + "\\)?" + "(?!\\d)", "g");
+  const make = (body: string) => new RegExp("(?<!\\d)" + lead + digitsBody(body) + "\\)?" + "(?!\\d)", "g");
+  const out = [make(local)];
+  if (local.length === 10) out.push(make(local.slice(3)));
+  return out;
+}
+
+/** Kept for callers that want a single pattern: the full-number form. */
+export function phonePattern(phone: string | null | undefined): RegExp | null {
+  return phonePatterns(phone)[0] ?? null;
+}
+
+/** A pattern for an email address, also matching its URL-encoded "@"
+ *  ("yara.walk%40walkin-qa.test"). Case-insensitive. */
+export function emailPattern(email: string): RegExp {
+  const at = email.indexOf("@");
+  if (at < 0) return new RegExp(escapeRe(email), "gi");
+  const local = email.slice(0, at), domain = email.slice(at + 1);
+  // Also the slug form a URL slug is built from: "yara.walk@walkin-qa.test"
+  // becomes "yara-walk-walkin-qa-test" (directory city slugs, available-slug checks).
+  const slug = email.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const plain = escapeRe(local) + "(?:@|%40)" + escapeRe(domain);
+  const slugPart = slug.length >= 6 ? "|" + escapeRe(slug) : "";
+  return new RegExp("(?:" + plain + slugPart + ")", "gi");
 }
 
 /** Written forms of a phone number worth matching in free text. */
@@ -128,11 +159,10 @@ export function scrubWalkInText<T extends string | null | undefined>(text: T, ar
   if (!text || !artist) return text;
   let out: string = text;
   const email = artist.email?.trim();
-  if (email && email.length >= 3) out = out.replace(new RegExp(escapeRe(email), "gi"), HIDDEN_CONTACT);
+  if (email && email.length >= 3) out = out.replace(emailPattern(email), HIDDEN_CONTACT);
   const raw = artist.phone?.trim();
   if (raw && raw.replace(/\D/g, "").length < 7) out = out.replace(new RegExp(escapeRe(raw), "g"), HIDDEN_CONTACT);
-  const pattern = phonePattern(artist.phone);
-  if (pattern) out = out.replace(pattern, HIDDEN_CONTACT);
+  for (const pattern of phonePatterns(artist.phone)) out = out.replace(pattern, HIDDEN_CONTACT);
   return out as T;
 }
 
@@ -164,8 +194,10 @@ export async function callerCapabilitiesOrNull(ctx: QueryCtx): Promise<ReadonlyS
 
 /** Walk-in artists of one studio, for matching stored recipients and drafts. */
 export async function walkInArtistsOf(ctx: QueryCtx, orgId: string): Promise<Doc<"artists">[]> {
-  const rows = await ctx.db.query("artists").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
-  return rows.filter((a) => isWalkInClient(a));
+  return ctx.db
+    .query("artists")
+    .withIndex("by_org_source", (q) => q.eq("orgId", orgId).eq("source", WALK_IN_SOURCE))
+    .collect();
 }
 
 /** The walk-in whose email or phone equals `recipient` (a notification's
@@ -400,4 +432,102 @@ export async function scrubWalkInProjects<T extends object>(ctx: DbCtx, orgId: s
     }
     return out;
   });
+}
+
+/* ── One boundary for every public function (#221, QA re-check of 98e02673) ──
+ *
+ * Patching one query at a time kept missing paths, so the scrub now runs at
+ * the boundary of every PUBLIC query, mutation and action (see
+ * convex/functions.ts): for a signed-in studio caller without visitors.read,
+ * every string in the returned payload is scrubbed against the studio's
+ * whole set of walk-in contacts, whichever row it came from. The per-path
+ * scrubs above stay as they are; scrubbing twice changes nothing.
+ *
+ * Performance: callers who hold visitors.read cost one viewer lookup and
+ * nothing else. Walk-ins are read through artists.by_org_source, and the
+ * viewer and the contact set are memoized per request (per ctx). */
+
+type ContactSet = { emails: string[]; phones: string[] };
+
+const boundaryMemo = new WeakMap<object, Promise<ContactSet | null>>();
+
+async function loadBoundaryContacts(ctx: QueryCtx | MutationCtx): Promise<ContactSet | null> {
+  let viewer;
+  try {
+    viewer = await resolveViewer(ctx);
+  } catch {
+    // No studio identity (public booking, invoice pay page, portal link):
+    // not a studio intern, so the payload is unchanged.
+    return null;
+  }
+  if (canSeeWalkInContacts(viewer.capabilities as ReadonlySet<string>)) return null;
+  const orgId = (viewer as { orgId?: string | null }).orgId;
+  if (!orgId) return null;
+  const walkIns = await walkInArtistsOf(ctx, orgId);
+  const emails = new Set<string>();
+  const phones = new Set<string>();
+  for (const w of walkIns) {
+    if (w.email?.trim()) emails.add(w.email.trim());
+    if (w.phone?.trim()) phones.add(w.phone.trim());
+  }
+  if (emails.size === 0 && phones.size === 0) return null;
+  return { emails: [...emails], phones: [...phones] };
+}
+
+/** The org-wide walk-in contact set for this request, or null when the
+ *  caller may see walk-in contacts (or is not a studio viewer). */
+export function boundaryWalkInContacts(ctx: QueryCtx | MutationCtx): Promise<ContactSet | null> {
+  let p = boundaryMemo.get(ctx as object);
+  if (!p) {
+    p = loadBoundaryContacts(ctx);
+    boundaryMemo.set(ctx as object, p);
+  }
+  return p;
+}
+
+/** Scrub one string against the org-wide set. */
+export function scrubAgainstContacts(text: string, set: ContactSet): string {
+  let out = text;
+  for (const email of set.emails) {
+    if (email.length >= 3) out = out.replace(emailPattern(email), HIDDEN_CONTACT);
+  }
+  for (const phone of set.phones) {
+    if (phone.replace(/\D/g, "").length < 7) out = out.replace(new RegExp(escapeRe(phone), "g"), HIDDEN_CONTACT);
+    for (const pattern of phonePatterns(phone)) out = out.replace(pattern, HIDDEN_CONTACT);
+  }
+  return out;
+}
+
+function deepScrub(value: unknown, set: ContactSet): unknown {
+  if (typeof value === "string") return scrubAgainstContacts(value, set);
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = value.map((v) => {
+      const n = deepScrub(v, set);
+      if (n !== v) changed = true;
+      return n;
+    });
+    return changed ? out : value;
+  }
+  if (value && typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value; // ArrayBuffer, Blob, ...
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const n = deepScrub(v, set);
+      if (n !== v) changed = true;
+      out[k] = n;
+    }
+    return changed ? out : value;
+  }
+  return value;
+}
+
+/** The payload a public function returns, scrubbed for this caller. */
+export async function scrubPublicResult<T>(ctx: QueryCtx | MutationCtx, result: T): Promise<T> {
+  if (result === null || result === undefined) return result;
+  const set = await boundaryWalkInContacts(ctx);
+  if (!set) return result;
+  return deepScrub(result, set) as T;
 }

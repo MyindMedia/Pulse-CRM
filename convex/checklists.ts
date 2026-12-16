@@ -9,8 +9,8 @@
    "Post-session checklist ready" with one click into the session.
    ============================================================ */
 import { v } from "convex/values";
-import { query, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { MutationCtx } from "./_generated/server";
+import { mutation, query } from "./functions";
 import type { Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
 import {

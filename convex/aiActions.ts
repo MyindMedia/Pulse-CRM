@@ -12,8 +12,9 @@
    That keeps the rest of the product working even without an AI key
    (ANTHROPIC_API_KEY, or OPENAI_API_KEY as the fallback) on the deployment.
    ============================================================ */
+import { action } from "./functions";
 import { v } from "convex/values";
-import { action, internalAction } from "./_generated/server";
+import { internalAction } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";

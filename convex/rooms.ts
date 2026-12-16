@@ -1,7 +1,7 @@
 import { fileRefV } from "./lib/fileRef";
 import { claimFile, fileUrl, retireFile } from "./lib/media";
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { currentOrg, assertOrg, currentMoneySight, currentOrgWithCapability } from "./lib/tenant";
 import { requireCapability } from "./lib/access";

@@ -1,6 +1,6 @@
-import { query } from "./_generated/server";
+
 import { stampContact } from "./lib/agentAutoSend";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import { resolveViewer } from "./lib/access";
 import { currentOrgWithCapability, DEMO_ORG } from "./lib/tenant";

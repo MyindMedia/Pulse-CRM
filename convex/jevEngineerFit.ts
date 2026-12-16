@@ -1,5 +1,6 @@
+import { action, query } from "./functions";
 import { v, ConvexError } from "convex/values";
-import { action, internalQuery, query } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { currentOrgWithCapability } from "./lib/tenant";

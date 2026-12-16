@@ -1,6 +1,7 @@
+import { action } from "./functions";
 import { v } from "convex/values";
 import type { ChoiceQuestion } from "@typesafe-ai/sdk";
-import { action, internalQuery } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { askJev, jevEnabled } from "./lib/jevClient";

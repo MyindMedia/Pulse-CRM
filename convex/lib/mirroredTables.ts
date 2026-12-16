@@ -287,7 +287,10 @@ function holdsGate(
 // booked contact and quoted email or phone cached under m3 are dropped.
 // m5: intern devices re-snapshot sessions, songs and projects so a walk-in's
 // email or phone typed into notes, titles or briefs cached under m4 is dropped.
-const MIRROR_EPOCH = "m5";
+// m6: intern devices re-snapshot every mirrored table; walk-in contacts are
+// now scrubbed from all free text, including song reference tracks and
+// project tasks, and quoted in other clients' records.
+const MIRROR_EPOCH = "m6";
 
 export function mirrorSightTag(viewer: MirrorViewer): string {
   const sight = moneySight(viewer.capabilities);

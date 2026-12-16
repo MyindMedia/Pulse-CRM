@@ -1,8 +1,8 @@
 import { v, ConvexError } from "convex/values";
-import { query } from "./_generated/server";
+
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { resolveViewer } from "./lib/access";
 import { scrubWalkInText, walkInContactsHidden } from "./lib/visitorContacts";

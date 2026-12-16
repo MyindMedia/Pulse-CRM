@@ -1,7 +1,7 @@
-import { query } from "./_generated/server";
+
 import { scrubWalkInSessions, scrubWalkInSongs } from "./lib/visitorContacts";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentActor, currentOrg, currentOrgWithCapability } from "./lib/tenant";

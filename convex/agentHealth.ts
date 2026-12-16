@@ -1,4 +1,5 @@
-import { query, internalQuery, QueryCtx } from "./_generated/server";
+import { query } from "./functions";
+import { internalQuery, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { currentOrg } from "./lib/tenant";
 

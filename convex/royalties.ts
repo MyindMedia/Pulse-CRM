@@ -1,6 +1,6 @@
-import { internalQuery, query } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { internalMutation, mutation } from "./functions";
+import { internalMutation, mutation, query } from "./functions";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { resolveViewer } from "./lib/access";

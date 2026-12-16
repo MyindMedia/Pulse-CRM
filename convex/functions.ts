@@ -18,7 +18,13 @@
 import {
   mutation as rawMutation,
   internalMutation as rawInternalMutation,
+  query as rawQuery,
+  action as rawAction,
 } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { QueryCtx, MutationCtx, ActionCtx } from "./_generated/server";
+import { boundaryWalkInContacts, scrubPublicResult, scrubStringsDeep, scrubAgainstContacts } from "./lib/visitorContacts";
+import { internalQuery } from "./_generated/server";
 import type { DataModel } from "./_generated/dataModel";
 import { ConvexError } from "convex/values";
 import { Triggers } from "convex-helpers/server/triggers";
@@ -132,6 +138,54 @@ const triggeredMutation = customMutation(rawMutation, customCtx(triggers.wrapDB)
 const triggeredInternalMutation = customMutation(rawInternalMutation, customCtx(triggers.wrapDB));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const mutation = ((definition: any) => triggeredMutation(sayWhy(definition))) as typeof triggeredMutation;
+const triggered = ((definition: any) => triggeredMutation(sayWhy(definition))) as typeof triggeredMutation;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const mutation = ((definition: any) => scrubbed(definition, triggered)) as typeof triggeredMutation;
 export const internalMutation = ((definition: any) => // eslint-disable-line @typescript-eslint/no-explicit-any
   triggeredInternalMutation(sayWhy(definition))) as typeof triggeredInternalMutation;
+
+/* Walk-in contacts leave every public return value (#221).
+ *
+ * Public queries, mutations and actions are defined with the `query`,
+ * `mutation` and `action` exported here, so the scrub runs once at the
+ * boundary instead of in each handler. For a signed-in studio caller without
+ * visitors.read, every string in the result is scrubbed against the
+ * studio's walk-in emails and phones (lib/visitorContacts.ts,
+ * scrubPublicResult). Internal functions are not wrapped: they feed server
+ * code such as email sending, which needs the real contacts. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function scrubbed<T>(definition: T, register: (d: any) => any): any {
+  const wrap =
+    (handler: (ctx: QueryCtx | MutationCtx, ...args: never[]) => unknown) =>
+    async (ctx: QueryCtx | MutationCtx, ...args: never[]) =>
+      scrubPublicResult(ctx, await handler(ctx, ...args));
+  if (typeof definition === "function") return register(wrap(definition as never));
+  const d = definition as { handler: (ctx: QueryCtx | MutationCtx, ...args: never[]) => unknown };
+  return register({ ...d, handler: wrap(d.handler) });
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const query = ((definition: any) => scrubbed(definition, rawQuery)) as typeof rawQuery;
+
+/** Internal query: the calling public action's walk-in contact set, or null
+ *  when that caller may see walk-in contacts. Actions have no db, so the
+ *  action wrapper asks this. */
+export const walkInContactsForAction = internalQuery(async (ctx) => boundaryWalkInContacts(ctx));
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function scrubbedAction(definition: any): any {
+  const wrap =
+    (handler: (ctx: ActionCtx, ...args: never[]) => unknown) =>
+    async (ctx: ActionCtx, ...args: never[]) => {
+      const result = await handler(ctx, ...args);
+      if (result === null || result === undefined) return result;
+      const identity = await ctx.auth.getUserIdentity();
+      if (!identity) return result;
+      const set = await ctx.runQuery(internal.functions.walkInContactsForAction, {});
+      if (!set) return result;
+      return scrubStringsDeep(result, (t) => scrubAgainstContacts(t, set));
+    };
+  if (typeof definition === "function") return rawAction(wrap(definition) as never);
+  return rawAction({ ...definition, handler: wrap(definition.handler) } as never);
+}
+export const action = scrubbedAction as typeof rawAction;

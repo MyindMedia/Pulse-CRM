@@ -1,4 +1,5 @@
-import { query } from "./_generated/server";
+
+import { query } from "./functions";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { resolveViewer } from "./lib/access";

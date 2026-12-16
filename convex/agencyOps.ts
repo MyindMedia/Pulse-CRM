@@ -7,7 +7,8 @@
    with `ops.portfolio.view` get in, and the roll-up is scoped to their
    own agency's subaccounts.
    ============================================================ */
-import { query } from "./_generated/server";
+
+import { query } from "./functions";
 import { resolveViewer } from "./lib/access";
 
 export const portfolio = query({

@@ -1,4 +1,5 @@
-import { query } from "./_generated/server";
+
+import { query } from "./functions";
 import { v } from "convex/values";
 import { currentOrgWithCapability } from "./lib/tenant";
 import { summarizeComps, foregoneCents, compLeakageShare } from "./lib/comp";

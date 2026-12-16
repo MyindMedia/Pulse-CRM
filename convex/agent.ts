@@ -1,5 +1,5 @@
-import { query, internalQuery, internalAction, action } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalQuery, internalAction } from "./_generated/server";
+import { action, internalMutation, mutation, query } from "./functions";
 import type { QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
@@ -1147,7 +1147,6 @@ type Parsed = {
   findings?: { title?: string; severity?: string; explanation?: string }[];
   recommendedActions?: ParsedAction[];
 };
-
 
 /** Whole-dollar money for human-facing copy. Never cents. */
 function usd(cents?: number): string {

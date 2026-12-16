@@ -1,4 +1,5 @@
-import { query } from "./_generated/server";
+
+import { query } from "./functions";
 import { v } from "convex/values";
 import { currentOrg } from "./lib/tenant";
 import { requireCapability } from "./lib/access";

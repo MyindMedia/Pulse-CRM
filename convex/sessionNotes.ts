@@ -1,5 +1,5 @@
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { staffSession, staffSessionOrNull, canModerate } from "./lib/sessionAccess";
 import { scrubWalkInSessionChildren } from "./lib/visitorContacts";

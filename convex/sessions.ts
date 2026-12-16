@@ -1,6 +1,6 @@
-import { query, QueryCtx, MutationCtx } from "./_generated/server";
+import { QueryCtx, MutationCtx } from "./_generated/server";
 import { stampContact, stampBookedContactOnCompletion } from "./lib/agentAutoSend";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { fireRules } from "./agentRules";
 import { queuePayoutForSession } from "./payouts";
 import { Doc, Id } from "./_generated/dataModel";
@@ -1329,7 +1329,6 @@ export const overrideEngineerConfirmation = mutation({
     return { ok: true };
   },
 });
-
 
 /** The signed-in team member, or undefined for the demo / system viewer or an
  *  agency user without a seat. Used to stamp who created a booking. */

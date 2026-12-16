@@ -1,4 +1,5 @@
-import { action } from "./_generated/server";
+
+import { action } from "./functions";
 import { v } from "convex/values";
 import { sendEmail } from "./lib/email";
 

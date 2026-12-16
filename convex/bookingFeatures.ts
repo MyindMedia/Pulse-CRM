@@ -1,7 +1,7 @@
-import { query } from "./_generated/server";
+
 import type { MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { resolveViewer, requireCapability } from "./lib/access";
 import { currentOrg, currentOrgWithCapability, currentActor } from "./lib/tenant";
