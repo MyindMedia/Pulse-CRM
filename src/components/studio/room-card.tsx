@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { money, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { RoomPhoto } from "@/components/media/room-photo";
 import {
   ROOM_STATUS,
   ROOM_STATUSES,
@@ -138,9 +139,9 @@ export function RoomCard({
     >
       {(room.heroUrl ?? room.heroImageUrl) && (
         <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-graphite/50 bg-coal-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={room.heroUrl ?? room.heroImageUrl}
+          <RoomPhoto
+            src={(room.heroUrl ?? room.heroImageUrl)!}
+            sizes="(max-width: 640px) 100vw, 400px"
             alt={`${room.name} hero`}
             className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
             loading="lazy"
