@@ -30,48 +30,103 @@
 # Public images and static media (baseline QA-08): browsers otherwise get
 # `max-age=0` and revalidate every visit. These filenames are not content
 # hashed, so cache for a day and allow a week of stale-while-revalidate
-# rather than `immutable`. Hashed /_next/static output is covered separately.
+# rather than `immutable`.
+#
+# Netlify header patterns: a `*` matches anything that follows it and
+# everything AFTER the first `*` is ignored, so "/*.png" would behave like
+# "/*" and apply to every path, HTML and /_next/static included. Placeholders
+# (:name) match one path segment, extension included, so these rules name the
+# extension and the depth. public/ files are at most one folder deep
+# (/file.png or /folder/file.png). /_next/static/* is never matched, so this
+# does not overlap #218's immutable rule for hashed build output.
+# The same headers are set in next.config.ts, which covers responses that go
+# through the Next.js server instead of Netlify's static CDN.
 [[headers]]
-  for = "/*.png"
+  for = "/:file.png"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.jpg"
+  for = "/:dir/:file.png"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.jpeg"
+  for = "/:file.jpg"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.webp"
+  for = "/:dir/:file.jpg"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.avif"
+  for = "/:file.jpeg"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.svg"
+  for = "/:dir/:file.jpeg"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.gif"
+  for = "/:file.webp"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.mp4"
+  for = "/:dir/:file.webp"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
 
 [[headers]]
-  for = "/*.webm"
+  for = "/:file.avif"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:dir/:file.avif"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:file.svg"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:dir/:file.svg"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:file.gif"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:dir/:file.gif"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:file.mp4"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:dir/:file.mp4"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:file.webm"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/:dir/:file.webm"
   [headers.values]
     Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"

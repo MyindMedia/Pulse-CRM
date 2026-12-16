@@ -9,6 +9,19 @@ const nextConfig: NextConfig = {
   // Gear and room photos moved to Cloudflare R2. Database rows still store
   // /gear/... and /rooms/... paths, so those redirect to the bucket instead of
   // being rewritten in the data. 307 (not 301) keeps the host swappable.
+  // Public images and static media (baseline QA-08). Mirrors the netlify.toml
+  // rules so the header is set whichever layer serves the file. Only files at
+  // the root or one folder deep in public/ match; /_next/static/* (hashed,
+  // immutable via #218) is deeper or excluded and is not touched.
+  async headers() {
+    const cache = [
+      { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },
+    ];
+    return [
+      { source: "/:file([^/]+\\.(?:png|jpg|jpeg|webp|avif|svg|gif|mp4|webm))", headers: cache },
+      { source: "/:dir((?!_next/)[^/]+)/:file([^/]+\\.(?:png|jpg|jpeg|webp|avif|svg|gif|mp4|webm))", headers: cache },
+    ];
+  },
   async redirects() {
     return [
       { source: "/gear/:path*", destination: `${R2_PUBLIC_URL}/gear/:path*`, permanent: false },
