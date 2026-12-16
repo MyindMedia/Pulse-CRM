@@ -394,7 +394,7 @@ export function Hero() {
           <span data-hero-ghost className="mt-[0.35em] block">
             <span className="block overflow-hidden">
               <span data-hero-line className="block whitespace-nowrap motion-safe:[clip-path:inset(0_0_100%_0)]">
-                <span className="sr-only">Pulse</span>
+                <span className="sr-only">Pulse OS</span>
                 <picture style={{ display: "contents" }}>
                   <source type="image/webp" srcSet="/pulse-logo-main.webp" />
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -653,9 +653,9 @@ export function Hero() {
         top of the desk image. */}
     <div className="relative z-10 flex items-center gap-6 border-b border-t border-graphite/40 bg-obsidian px-4 py-4 lg:px-8">
       <div className="chrome-meta hidden shrink-0 items-center gap-5 text-steel/80 lg:flex">
-        <span>Pulse</span>
+        <span>Pulse OS</span>
         <span className="text-steel/40">\u00B7</span>
-        <span>Studio OS</span>
+        <span>the Pulse app</span>
         <span className="text-steel/40">\u00B7</span>
         {/* Live locale clock - effect-initialized, nbsp placeholder pre-hydration. */}
         <span suppressHydrationWarning>{clock ?? "\u00A0"}</span>

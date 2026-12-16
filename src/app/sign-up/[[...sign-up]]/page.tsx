@@ -6,7 +6,8 @@ import { PulseLogo } from "@/components/brand/pulse-logo";
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 /* New studio owners accept their agency invite and set a password here.
-   Open sign-up is disabled - Pulse is invite-only during private beta. */
+   Open Clerk sign-up is not mounted. Visitors with an emailed invitation
+   still open that link. */
 export default function SignUpPage() {
   return (
     <div className="relative grid min-h-dvh place-items-center bg-ink p-6">
@@ -17,9 +18,9 @@ export default function SignUpPage() {
         <PulseLogo size="lg" asLink={false} />
         {CLERK_ENABLED ? (
           <div className="space-y-3 text-center">
-            <p className="overline">Pulse · private beta</p>
-            <h1 className="font-grotesk text-2xl font-bold text-bone">Invitation required</h1>
-            <p className="text-sm text-steel">Pulse is in private beta. New studios join from an emailed invitation. If you have one, open the link in that email.</p>
+            <p className="overline">Pulse OS</p>
+            <h1 className="font-grotesk text-2xl font-bold text-bone">Start with Pulse OS</h1>
+            <p className="text-sm text-steel">Pulse OS and the Pulse app are available as a 14-day trial. A card is required to start; cancel before the trial ends and you will not be charged. If you already have an emailed invitation, open the link in that email.</p>
             <Link href="/sign-in" className="inline-block text-sm font-medium text-gold hover:underline">Already have an account? Sign in</Link>
           </div>
         ) : (

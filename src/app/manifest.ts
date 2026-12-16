@@ -9,10 +9,10 @@ import type { MetadataRoute } from "next";
    installability only. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Pulse - Studio Management",
-    short_name: "Pulse",
+    name: "Pulse OS",
+    short_name: "Pulse OS",
     description:
-      "Recording studio management with a built-in AI manager: bookings, scheduling, inventory, splits, and invoicing.",
+      "Pulse OS, the studio operating system, with the Pulse app for iPhone: bookings, scheduling, inventory, splits, and invoicing.",
     start_url: "/dashboard",
     scope: "/",
     display: "standalone",

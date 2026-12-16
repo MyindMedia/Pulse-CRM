@@ -136,7 +136,7 @@ export function PulseLoader({
               Pulse
             </p>
             <p className="pl-word font-meta text-[11px] uppercase tracking-[3px] text-steel/90">
-              Studio OS
+              Pulse OS
             </p>
           </>
         )}
