@@ -211,8 +211,9 @@ async function createCheckoutSession(
       `Founding offer discount rejected by Stripe (${String((err as Error)?.message ?? err)}). Cleared the cached id and retrying checkout without the discount.`,
     );
     forgetFoundingDiscount(process.env[FOUNDING_COUPON_ENV]);
-    const { discounts: _dropped, ...rest } = params as typeof params & { discounts?: unknown };
-    const session = await stripe.checkout.sessions.create(rest as typeof params);
+    const rest = { ...params };
+    delete rest.discounts;
+    const session = await stripe.checkout.sessions.create(rest);
     return { session, discountApplied: false };
   }
 }
