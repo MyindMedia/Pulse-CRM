@@ -1488,3 +1488,11 @@ html[data-theme="light"] .patch-canvas .react-flow__background {
     margin: 14mm;
   }
 }
+
+/* Pricing teaser cards are bg-paper (#f8f8f8) in BOTH themes, but the light
+   theme flips text-obsidian to #edeae3, which left the card names, taglines
+   and prices at 1.13:1 (QA #217 round 3). Card text therefore uses the dark
+   palette's values in both themes: #161616 (17.04:1) and the dark theme's
+   obsidian/70 composite (8.29:1). */
+.text-pricing-card { color: #161616; }
+.text-pricing-card-muted { color: #5a5a5a; }

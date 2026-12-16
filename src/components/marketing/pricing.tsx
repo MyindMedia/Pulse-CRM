@@ -37,13 +37,13 @@ export function Pricing() {
                     p.highlight ? "border-2 border-gold-deep shadow-gold-soft" : "border border-graphite/20",
                   )}
                 >
-                  <h3 className="font-grotesk text-xl font-semibold text-obsidian">{p.name}</h3>
-                  <p className="font-grotesk mt-1.5 text-sm text-obsidian/70">{p.tagline}</p>
+                  <h3 className="font-grotesk text-xl font-semibold text-pricing-card">{p.name}</h3>
+                  <p className="font-grotesk mt-1.5 text-sm text-pricing-card-muted">{p.tagline}</p>
                   <p className="mt-5 flex items-baseline gap-1.5">
-                    <span className="chrome-display text-5xl leading-[1.1] text-obsidian">
+                    <span className="chrome-display text-5xl leading-[1.1] text-pricing-card">
                       {formatUsd(p.monthlyCents)}
                     </span>
-                    <span className="font-meta text-xs text-obsidian/70">a month</span>
+                    <span className="font-meta text-xs text-pricing-card-muted">a month</span>
                   </p>
                   {p.unlimitedStudios && (
                     <p className="font-grotesk mt-2 text-sm font-medium text-gold-deep">
