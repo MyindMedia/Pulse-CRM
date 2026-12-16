@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
@@ -113,8 +115,34 @@ function KioskWithClerkAuth() {
   // A query fired before that lands executes unauthenticated and throws
   // server-side (the same race orgs.current degrades around). Hold session
   // reads until auth is actually on the wire.
-  const { isAuthenticated } = useConvexAuth();
+  const { isLoading, isAuthenticated } = useConvexAuth();
+  // Signed out (for example a studio's site embedding /kiosk before anyone
+  // signs in): show a frameable sign-in prompt instead of leaving the kiosk
+  // stuck on its skeleton. Middleware lets /kiosk through for this.
+  if (!isLoading && !isAuthenticated) return <KioskSignedOut />;
   return <Kiosk authReady={isAuthenticated} />;
+}
+
+function KioskSignedOut() {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-ink p-6 text-center text-bone">
+      <div className="max-w-sm space-y-4">
+        <p className="overline">Pulse · kiosk</p>
+        <h1 className="font-grotesk text-2xl font-bold">Sign in to open the kiosk</h1>
+        <p className="text-sm text-steel">
+          The front-desk kiosk shows the studio schedule, so it needs a signed-in staff account.
+        </p>
+        {/* target=_top: inside an iframe, sign-in must take over the whole tab. */}
+        <Link
+          href="/sign-in?redirect_url=%2Fkiosk"
+          target="_top"
+          className="inline-flex items-center rounded-chrome bg-gold px-5 py-2.5 font-grotesk text-sm font-semibold text-gold-ink"
+        >
+          Sign in
+        </Link>
+      </div>
+    </div>
+  );
 }
 
 function Kiosk({ authReady }: { authReady: boolean }) {
