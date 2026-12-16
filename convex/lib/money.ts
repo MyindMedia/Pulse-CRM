@@ -162,7 +162,7 @@ export function redactEach<T extends object>(
  *      just the figure;
  *   3. any row that still prints a dollar amount is dropped. A dropped row is
  *      better than a leaked figure; nothing reads these rows as data. */
-const MONEY_ACTIVITY_KIND = /^(payment|invoice|package|payout|license|royalty|expense|pricing|opportunity\.converted|booking\.forfeited|session\.comp|session\.package|session\.[a-z_]+\.fee|session\.no_show|settings\.managers_money|ops\.)/;
+const MONEY_ACTIVITY_KIND = /^(payment|invoice|package|payout|license|royalty|expense|pricing|opportunity\.converted|booking\.forfeited|session\.comp(?:\.|$)|session\.package|session\.[a-z_]+\.fee|session\.no_show|settings\.managers_money|ops\.)/;
 const RATE_SUFFIX = / - rate now [^\s]+/;
 const ADDON_SUFFIX = / \(\+[^)]*\)/;
 
