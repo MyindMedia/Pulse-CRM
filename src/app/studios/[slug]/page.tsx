@@ -8,6 +8,7 @@ import { getGooglePlace } from "@/lib/google-places";
 import { jsonLdHtml, SITE_URL } from "@/components/marketing/structured-data";
 import { GoogleRatingBadge, GoogleReviewsSection } from "@/components/google/google-reviews";
 import { money } from "@/lib/format";
+import { RoomPhoto } from "@/components/media/room-photo";
 
 /* Studio Profile (openspec/changes/google-reviews-studio-seo): one Listed
    Studio, server-rendered for search engines and AI assistants, with a way
@@ -218,8 +219,13 @@ export default async function StudioProfilePage({ params }: Params) {
             {rooms.map((r) => (
               <li key={r._id} className="min-w-0 overflow-hidden rounded-lg border border-graphite/50 bg-coal-2">
                 {r.photos?.[0] && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={r.photos[0]} alt={r.name} className="h-36 w-full object-cover" loading="lazy" />
+                  <RoomPhoto
+                    src={r.photos[0]}
+                    alt={r.name}
+                    sizes="(max-width: 640px) 100vw, 440px"
+                    className="h-36 w-full object-cover"
+                    loading="lazy"
+                  />
                 )}
                 <div className="flex flex-col gap-1 p-4">
                   <h3 className="font-grotesk text-sm font-semibold text-bone">{r.name}</h3>

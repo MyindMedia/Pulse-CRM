@@ -44,6 +44,10 @@ const isPublicRoute = createRouteMatcher([
   "/terms",
   "/support", // the App Store listing's support URL - App Review opens it signed out
   "/mobile", // the App Store download page - must be reachable signed out and scrapeable
+  // The kiosk renders its own signed-out prompt (src/app/kiosk). Letting the
+  // page load instead of redirecting to /sign-in keeps an embedded kiosk
+  // frameable; session data stays behind the Convex auth checks.
+  "/kiosk",
   "/.well-known/apple-app-site-association", // iOS Universal Link verification
   "/plaid/oauth", // native bank OAuth returns without requiring a web login
   "/google/callback", // Google OAuth return: forwards to Convex, which redirects into the app
@@ -222,9 +226,27 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
   return expireStaleClientCookie(req, res);
 }
 
+
+/* Static files the middleware matcher skips, so Clerk cannot 307 them to
+   /sign-in. The extension group must stay in lockstep with `config.matcher`
+   below (the test in middleware.static.test.ts checks both). avif is required:
+   the hero desk <picture> prefers /hero/desk-*.avif, and a 307 HTML body does
+   not fall back to the WebP source. */
+export const MIDDLEWARE_STATIC_EXT_GROUP =
+  "html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|mp4|webm|mov|m4v|mp3|wav|ogg|vtt|vcf";
+
+const SKIPPED_STATIC = new RegExp(`^[^?]*\\.(?:${MIDDLEWARE_STATIC_EXT_GROUP})$`);
+
+/** True when Next will not run this middleware for the path (static asset). */
+export function isSkippedStaticPath(pathname: string): boolean {
+  const path = pathname.split("?")[0];
+  const body = path.startsWith("/") ? path.slice(1) : path;
+  return body.startsWith("_next") || SKIPPED_STATIC.test(body);
+}
+
 export const config = {
   matcher: [
-    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|mp4|webm|mov|m4v|mp3|wav|ogg|vtt|vcf)).*)",
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|mp4|webm|mov|m4v|mp3|wav|ogg|vtt|vcf)).*)",
     "/(api|trpc)(.*)",
     // Satellite FAPI proxy: must be matched explicitly - ClerkJS loads
     // /__clerk/npm/...clerk.browser.js, and .js is excluded above.

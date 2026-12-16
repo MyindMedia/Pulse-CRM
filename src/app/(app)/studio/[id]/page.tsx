@@ -37,6 +37,8 @@ import { CountUp } from "@/components/shell/app-motion";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Skeleton, SkeletonCards } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/feedback";
+import { RoomPhoto } from "@/components/media/room-photo";
+import { roomPhotoSources } from "@/lib/room-photo";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -321,7 +323,7 @@ export default function StudioDetailPage() {
 
       {/* Room photo upload (camera / library) */}
       <PhotoUpload
-        photo={room.heroUrl}
+        photo={room.heroUrl ? roomPhotoSources(room.heroUrl).src : room.heroUrl}
         generateUploadUrl={genRoomPhotoUrl}
         onStorageId={(storageId) => setRoomPhoto({ id: room._id, storageId })}
         onClear={() => clearRoomPhoto({ id: room._id })}
@@ -331,10 +333,10 @@ export default function StudioDetailPage() {
       {/* Hero band */}
       {room.heroUrl && (
         <div className="relative overflow-hidden rounded-chrome border border-graphite/50 shadow-elev-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <RoomPhoto
             src={room.heroUrl}
             alt={`${room.name} interior`}
+            sizes="(max-width: 1024px) 100vw, 1024px"
             className="aspect-[21/9] w-full object-cover"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink via-ink/30 to-transparent" />
