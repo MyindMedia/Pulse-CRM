@@ -174,10 +174,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* Marketing meta font, deferred (spec 01: <=2 high-priority fonts).
             IBM Plex Mono (chrome-meta / font-meta, used by the nav and hero
             labels) is not preloaded, but the browser still fetched its two
-            latin-ext faces at VeryHigh priority during first paint. On the
+            latin faces at VeryHigh priority during first paint. On the
             public marketing pages, --font-meta starts as the monospace
-            fallback, so those faces are not requested until the page has
-            loaded; then data-meta-font="plex" switches them in (display swap).
+            fallback. After load, in idle time, the script fetches those two
+            faces with fetch priority "low" and registers them with FontFace,
+            then data-meta-font="plex" switches the labels over.
             App, booking and auth routes are untouched, and without JS the
             attribute is never set, so Plex loads as before. Keep the path list in
             step with isMarketingPath in src/lib/marketing-routes.ts (#218). */}
