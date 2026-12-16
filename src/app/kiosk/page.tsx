@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useAuth } from "@clerk/nextjs";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import {
@@ -119,18 +120,31 @@ function KioskWithClerkAuth() {
   // Signed out (for example a studio's site embedding /kiosk before anyone
   // signs in): show a frameable sign-in prompt instead of leaving the kiosk
   // stuck on its skeleton. Middleware lets /kiosk through for this.
-  if (!isLoading && !isAuthenticated) return <KioskSignedOut />;
+  if (!isLoading && !isAuthenticated) return <KioskSignedOutGate />;
   return <Kiosk authReady={isAuthenticated} />;
 }
 
-function KioskSignedOut() {
+/* Convex can report "not authenticated" while Clerk still has a session, for
+   example when Convex rejects the token. Telling that person to "sign in"
+   is misleading, so they get a "session expired" prompt instead. */
+function KioskSignedOutGate() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <Kiosk authReady={false} />;
+  return <KioskSignedOut expired={Boolean(isSignedIn)} />;
+}
+
+function KioskSignedOut({ expired = false }: { expired?: boolean }) {
   return (
     <div className="grid min-h-dvh place-items-center bg-ink p-6 text-center text-bone">
       <div className="max-w-sm space-y-4">
         <p className="overline">Pulse · kiosk</p>
-        <h1 className="font-grotesk text-2xl font-bold">Sign in to open the kiosk</h1>
+        <h1 className="font-grotesk text-2xl font-bold">
+          {expired ? "Your session expired" : "Sign in to open the kiosk"}
+        </h1>
         <p className="text-sm text-steel">
-          The front-desk kiosk shows the studio schedule, so it needs a signed-in staff account.
+          {expired
+            ? "You are signed in, but the kiosk could not confirm your session. Sign in again to open it."
+            : "The front-desk kiosk shows the studio schedule, so it needs a signed-in staff account."}
         </p>
         {/* target=_top: inside an iframe, sign-in must take over the whole tab. */}
         <Link
@@ -138,7 +152,7 @@ function KioskSignedOut() {
           target="_top"
           className="inline-flex items-center rounded-chrome bg-gold px-5 py-2.5 font-grotesk text-sm font-semibold text-gold-ink"
         >
-          Sign in
+          {expired ? "Sign in again" : "Sign in"}
         </Link>
       </div>
     </div>
