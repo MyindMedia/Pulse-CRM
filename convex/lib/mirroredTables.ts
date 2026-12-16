@@ -283,7 +283,9 @@ function holdsGate(
  * re-fetches once. */
 // m3: intern devices must re-snapshot artists so walk-in contacts
 // (source visitor_qr) already cached under m2 are dropped.
-const MIRROR_EPOCH = "m3";
+// m4: intern devices re-snapshot sessions and clientMessages so a walk-in's
+// booked contact and quoted email or phone cached under m3 are dropped.
+const MIRROR_EPOCH = "m4";
 
 export function mirrorSightTag(viewer: MirrorViewer): string {
   const sight = moneySight(viewer.capabilities);

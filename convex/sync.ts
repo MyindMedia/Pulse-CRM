@@ -22,6 +22,47 @@ import {
   tablesFor,
   type MirrorViewer,
 } from "./lib/mirroredTables";
+import type { QueryCtx } from "./_generated/server";
+import {
+  canSeeWalkInContacts,
+  isWalkInClient,
+  scrubWalkInText,
+  stripBookedContact,
+  walkInArtistsOf,
+} from "./lib/visitorContacts";
+import type { Doc } from "./_generated/dataModel";
+
+/** Mirror rows that can carry a walk-in's contact without being the walk-in
+ *  row itself: a session's `bookedContact`, and a message body or subject
+ *  that quotes the walk-in's email or phone. The walk-in artist rows are
+ *  already dropped by rowAllowed (#221, M2 on 2026-12-16). */
+async function scrubMirrorDocs(
+  ctx: QueryCtx,
+  orgId: string,
+  viewer: MirrorViewer,
+  table: string,
+  docs: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+  if (canSeeWalkInContacts(viewer.capabilities)) return docs;
+  if (table !== "sessions" && table !== "clientMessages") return docs;
+  if (table === "sessions" && !docs.some((d) => "bookedContact" in d)) return docs;
+  const walkIns = await walkInArtistsOf(ctx, orgId);
+  if (walkIns.length === 0) return docs;
+  const ids = new Set(walkIns.map((a) => a._id as string));
+  if (table === "sessions") {
+    return docs.map((d) => (typeof d.artistId === "string" && ids.has(d.artistId) ? stripBookedContact(d) : d));
+  }
+  return docs.map((d) => {
+    const own = typeof d.artistId === "string" ? walkIns.find((a) => (a._id as string) === d.artistId) : undefined;
+    const targets = own ? [own] : walkIns;
+    let body = d.body, subject = d.subject;
+    for (const w of targets) {
+      if (typeof body === "string") body = scrubWalkInText(body, w);
+      if (typeof subject === "string") subject = scrubWalkInText(subject, w);
+    }
+    return { ...d, ...(typeof d.body === "string" ? { body } : {}), ...(typeof d.subject === "string" ? { subject } : {}) };
+  });
+}
 
 /** The caller's org plus what they may actually read.
  *
@@ -131,9 +172,15 @@ export const snapshot = query({
       // may come back short of `limit`; the cursor still advances, so a device
       // paginating an engineer's timeEntries walks the studio's rows and keeps
       // its own.
-      docs: (result.page as unknown as Record<string, unknown>[])
-        .filter((doc) => rowAllowed(table, doc, viewer))
-        .map((doc) => projectDoc(table, doc, viewer)),
+      docs: await scrubMirrorDocs(
+        ctx,
+        orgId,
+        viewer,
+        table,
+        (result.page as unknown as Record<string, unknown>[])
+          .filter((doc) => rowAllowed(table, doc, viewer))
+          .map((doc) => projectDoc(table, doc, viewer)),
+      ),
       cursor: result.continueCursor,
       isDone: result.isDone,
       // Every snapshot page is stamped, so a device knows the point in time its
@@ -214,7 +261,7 @@ export const pullChanges = query({
       )
       .order("asc");
 
-    const changes = [];
+    const changes: { table: string; docId: string; op: string; ts: number; doc: Record<string, unknown> | null }[] = [];
     let next = cursor ?? null;
     let examined = 0;
     let isDone = true;
@@ -256,6 +303,12 @@ export const pullChanges = query({
       });
     }
 
+    if (!canSeeWalkInContacts(viewer.capabilities)) {
+      for (const c of changes) {
+        if (!c.doc || (c.table !== "sessions" && c.table !== "clientMessages")) continue;
+        c.doc = (await scrubMirrorDocs(ctx, orgId, viewer, c.table, [c.doc]))[0];
+      }
+    }
     return { changes, cursor: next, isDone };
   },
 });
