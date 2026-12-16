@@ -80,7 +80,7 @@ export function buildSubscriptionCheckoutParams(args: {
   metadata: Record<string, string>;
   successUrl: string;
   cancelUrl: string;
-  discounts?: { coupon: string }[];
+  discounts?: ({ coupon: string } | { promotion_code: string })[];
   customFields?: CheckoutCustomField[];
 }): SessionCreateParams {
   return {
@@ -326,4 +326,22 @@ export function isGrandfatheredCardFreeTrial(
     Boolean(plan) &&
     !isBetaPlan(plan)
   );
+}
+
+/* Founding offer (owner decision, 2026-12-16): the 14-day free trial and the
+   50% off the first 3 months stack. The discount is one coupon (or promotion
+   code) that Lawrence creates in the Stripe dashboard; its id is read from
+   STRIPE_FOUNDING_COUPON_ID. Checkout never creates a coupon itself. When the
+   variable is unset the checkout still opens, with the trial and no discount. */
+export const FOUNDING_COUPON_ENV = "STRIPE_FOUNDING_COUPON_ID";
+
+export type CheckoutDiscount = { coupon: string } | { promotion_code: string };
+
+/** The discount entries for a founding-offer checkout, or undefined when no
+ *  id is configured. A `promo_` id is a promotion code; anything else is a
+ *  coupon id. */
+export function foundingDiscounts(id: string | undefined | null): CheckoutDiscount[] | undefined {
+  const v = (id ?? "").trim();
+  if (!v) return undefined;
+  return v.startsWith("promo_") ? [{ promotion_code: v }] : [{ coupon: v }];
 }

@@ -4,14 +4,15 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { stripeClient, priceIdForTier, hasPriceId, tierForPriceId } from "./lib/stripe";
 import { TIERS, PLATFORM_TRIAL_DAYS } from "./lib/pricing";
-import { buildSubscriptionCheckoutParams, isBetaPlan, trialSpec } from "./lib/trialCheckout";
+import {
+  FOUNDING_COUPON_ENV, buildSubscriptionCheckoutParams, foundingDiscounts, isBetaPlan, trialSpec,
+  type CheckoutDiscount,
+} from "./lib/trialCheckout";
 import { assertNoLiveSubscription } from "./agencyBilling";
 import { DEMO_ORG } from "./lib/tier";
 import { tierV, intervalV } from "./lib/tierV";
 import type { TierKey } from "./lib/plans";
-import {
-  EARLY_ADOPTER_MONTHS, EARLY_ADOPTER_DISCOUNT_PCT, earlyAdopterApplies,
-} from "./lib/plans";
+import { earlyAdopterApplies } from "./lib/plans";
 import { sendEmail } from "./lib/email";
 import { activationEmailSubject, activationEmailHtml } from "./lib/emailTemplates/activation";
 import { allowClerkIdentifier } from "./lib/clerkAllowlist";
@@ -22,32 +23,33 @@ import type { Id } from "./_generated/dataModel";
 // Every tier is self-serve: Core, Growth and Max all check out without a call.
 const SELF_SERVE_TIERS = new Set<string>(["core", "growth", "max"]);
 
-/* Early adopter: half price for the first few months, expressed as a
-   repeating Stripe coupon rather than a second set of price objects. A
-   coupon is the only shape that steps back up on its own; a cheaper price
-   id would have to be migrated by hand in month four, and the one that
-   never gets migrated is the one that costs real money.
+/* Founding offer: 50% off monthly plans for the first 3 months, stacked on
+   top of the 14-day free trial (owner decision, 2026-12-16). It is a
+   repeating Stripe coupon that Lawrence creates once in the Stripe
+   dashboard; checkout reads its id (or a promotion code id) from
+   STRIPE_FOUNDING_COUPON_ID and never creates a coupon. A coupon is the only
+   shape that steps back up on its own.
 
    Monthly only. Stripe counts a repeating discount in months, so three
    months against a yearly subscription lands entirely on that year's single
    invoice - half off twelve months instead of three.
 
-   Both checkout paths go through here. The public one used to skip it
-   entirely, which meant the landing page advertised a launch offer and then
-   charged full price at the till. */
-async function earlyAdopterDiscounts(
-  stripe: ReturnType<typeof stripeClient>,
+   If the variable is unset, checkout still opens with the trial and no
+   discount, and logs a warning so the missing setting is visible.
+
+   Both checkout paths go through here. */
+function foundingOfferDiscounts(
   tier: TierKey,
   interval: "month" | "year",
-): Promise<{ coupon: string }[] | undefined> {
+): CheckoutDiscount[] | undefined {
   if (!earlyAdopterApplies(tier, interval)) return undefined;
-  const coupon = await stripe.coupons.create({
-    percent_off: EARLY_ADOPTER_DISCOUNT_PCT,
-    duration: "repeating",
-    duration_in_months: EARLY_ADOPTER_MONTHS,
-    name: `Early adopter - ${EARLY_ADOPTER_DISCOUNT_PCT}% off for ${EARLY_ADOPTER_MONTHS} months`,
-  });
-  return [{ coupon: coupon.id }];
+  const discounts = foundingDiscounts(process.env[FOUNDING_COUPON_ENV]);
+  if (!discounts) {
+    console.warn(
+      `${FOUNDING_COUPON_ENV} is not set: opening checkout with the trial but without the founding offer discount.`,
+    );
+  }
+  return discounts;
 }
 
 /** PUBLIC. Which tier + interval prices are configured, so the pricing page
@@ -93,7 +95,7 @@ export const beginBetaConversionCheckout = action({
     const stripe = stripeClient();
     await assertNoLiveSubscription(stripe, org.billingSubscriptionId);
     const priceId = priceIdForTier(tier as TierKey, interval);
-    const discounts = await earlyAdopterDiscounts(stripe, tier as TierKey, interval);
+    const discounts = foundingOfferDiscounts(tier as TierKey, interval);
 
     let customer = org.billingCustomerId;
     if (!customer) {
@@ -200,7 +202,7 @@ export async function createSignupCheckout(args: {
   const stripe = stripeClient();
   const priceId = priceIdForTier(tier, interval);
   // The landing page sells the launch offer, so the till has to honour it.
-  const discounts = await earlyAdopterDiscounts(stripe, tier, interval);
+  const discounts = foundingOfferDiscounts(tier, interval);
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const meta: Record<string, string> = {
     kind: "platform_signup",
