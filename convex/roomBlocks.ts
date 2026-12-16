@@ -2,8 +2,8 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
-import { requireCapability } from "./lib/access";
+import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { AccessError, requireCapability } from "./lib/access";
 import { bookingFeatures, sessionHoldsSlot } from "./lib/roomBusy";
 import { orgTz, whenLabel } from "./lib/tz";
 import { blockRange, blockValueCents } from "./lib/roomBlockRange";
@@ -16,7 +16,9 @@ import { currentMemberId } from "./sessions";
    createBooking and internal create / reschedule.
 
    Who: "rooms.edit" is held by owners and managers and NOT by engineers.
-   Read ("rooms.read") is open to any staff so the calendar can show them.
+   Read ("rooms.read") is held by most staff, but not artist relations
+   (front desk) or accountants. Those queries degrade to disabled or an
+   empty list so the calendar can still open.
    Value: hours in the range x the room's hourly rate at the time of the
    block. The studio has no stored open hours, so every elapsed hour counts
    (24 per local day). It is a separate "blocked value" figure, never revenue. */
@@ -241,13 +243,22 @@ export const remove = mutation({
   },
 });
 
-/** Blocks overlapping [from, to]. Any staff may read (the calendar shows
- *  them); the dollar value is hidden from people who cannot see money. An
- *  off switch returns an empty list so the calendar needs no special case. */
+/** Blocks overlapping [from, to]. Staff with rooms.read may read them (the
+ *  calendar shows them); without it this returns [] so the calendar page
+ *  does not error. The dollar value is hidden from people who cannot see
+ *  money. An off switch also returns an empty list. */
 export const list = query({
   args: { from: v.number(), to: v.number(), roomId: v.optional(v.id("rooms")) },
   handler: async (ctx, { from, to, roomId }) => {
-    const orgId = await currentOrgWithCapability(ctx, "rooms.read");
+    let orgId: string;
+    try {
+      orgId = await currentOrg(ctx);
+      await requireCapability(ctx, "rooms.read", { orgId });
+    } catch (e) {
+      // A thrown read whitescreens /calendar: the route has no error boundary.
+      if (e instanceof AccessError) return [];
+      throw e;
+    }
     const org = await getOrg(ctx, orgId);
     if (!bookingFeatures(org).roomBlocks) return [];
     const rows = await ctx.db
@@ -309,11 +320,18 @@ export const preview = query({
 });
 
 /** Is the room-blocks switch on for this studio? The UI hides the button and
- *  bands when it is not. */
+ *  bands when it is not, and when the viewer lacks rooms.read (front desk
+ *  and accountant), so the calendar can still open. */
 export const enabled = query({
   args: {},
   handler: async (ctx) => {
-    const orgId = await currentOrgWithCapability(ctx, "rooms.read");
-    return bookingFeatures(await getOrg(ctx, orgId)).roomBlocks;
+    try {
+      const orgId = await currentOrg(ctx);
+      await requireCapability(ctx, "rooms.read", { orgId });
+      return bookingFeatures(await getOrg(ctx, orgId)).roomBlocks;
+    } catch (e) {
+      if (e instanceof AccessError) return false;
+      throw e;
+    }
   },
 });

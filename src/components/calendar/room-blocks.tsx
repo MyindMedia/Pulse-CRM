@@ -48,13 +48,16 @@ export type RoomBlock = {
 const HATCH =
   "bg-[repeating-linear-gradient(135deg,transparent_0_5px,rgb(255_255_255/0.06)_5px_10px)] bg-coal-2/60";
 
-/** Switch state + permission in one place. */
+/** Switch state + permission in one place. Viewers without rooms.read
+ *  (front desk, accountant) skip the queries entirely; the server also
+ *  degrades to false / [] so a direct call cannot whitescreen /calendar. */
 export function useRoomBlocks(range: { from: number; to: number } | null, roomId?: string) {
   const { can } = useCapabilities();
-  const enabled = useQuery(api.roomBlocks.enabled, {}) === true;
+  const canRead = can("rooms.read");
+  const enabled = useQuery(api.roomBlocks.enabled, canRead ? {} : "skip") === true;
   const blocks = useQuery(
     api.roomBlocks.list,
-    enabled && range
+    canRead && enabled && range
       ? { from: range.from, to: range.to, ...(roomId && roomId !== "all" ? { roomId: roomId as Id<"rooms"> } : {}) }
       : "skip",
   ) as RoomBlock[] | undefined;
