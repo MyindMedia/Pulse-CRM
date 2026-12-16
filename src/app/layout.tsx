@@ -83,7 +83,7 @@ const SHARE_TITLE = "Pulse OS and the Pulse app. The studio operating system.";
 // pricing section stopped charging. It sat at "$49/mo" for months after the
 // ladder moved.
 const SITE_DESCRIPTION =
-  "Pulse OS is the studio operating system for recording and music studios, with the Pulse app for iPhone. Online booking with deposits to your own Stripe (Pulse takes no cut), staff scheduling, inventory, song splits and rights, and invoicing, all in one place. 14-day trial, card required. Founding offer: " +
+  "Pulse OS is the studio operating system for recording and music studios, with the Pulse app for iPhone. Online booking with deposits to your own Stripe (Pulse takes no cut), staff scheduling, inventory, song splits and rights, and invoicing, all in one place. Founding offer: " +
   `${fromPriceLabel()}.`;
 
 export const metadata: Metadata = {

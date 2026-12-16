@@ -204,7 +204,7 @@ describe("/pricing page", () => {
     expect(metadata.keywords).toContain("Pulse OS studio operating system");
     expect(metadata.keywords).not.toContain("recording studio management software");
     expect(String(metadata.title)).toContain("Pulse OS and the Pulse app");
-    expect(String(metadata.description)).toMatch(/14-day trial, card required/);
+    expect(String(metadata.description)).toContain("Founding offer: 14-day free trial, then 50% off your first 3 months");
     expect(String(metadata.description)).toMatch(/Founding offer:/);
     expect(metadata.alternates?.canonical).toBe("/pricing");
     expect(String(metadata.description)).toContain(formatUsd(PRICING.core.monthlyCents));
@@ -230,7 +230,8 @@ describe("naming, trial and founding-offer copy", () => {
     expect(questions.some((f) => f.q === "Is there a founding offer?")).toBe(true);
     expect(questions.some((f) => f.q === "Is there a launch offer?")).toBe(false);
     const offer = questions.find((f) => f.q === "Is there a founding offer?");
-    expect(offer?.a).toMatch(/The founding offer is /);
+    expect(offer?.a).toMatch(/founding offer/i);
+    expect(offer?.a).toContain("50% off");
     expect(offer?.a).toMatch(/the founding offer applies to monthly billing only/);
     expect(offer?.a).not.toMatch(/launch offer/);
     for (const c of planCards()) {
