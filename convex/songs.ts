@@ -8,6 +8,8 @@ import {
   callerCapabilities,
   stripArtistContacts,
   stripBookedContact,
+  scrubWalkInSessions,
+  scrubWalkInSongs,
   walkInContactsHidden,
 } from "./lib/visitorContacts";
 import { isReleasable } from "./lib/guardrails";
@@ -77,9 +79,10 @@ export const list = query({
     const artists = new Map(
       (await Promise.all(artistIds.map((id) => ctx.db.get(id)))).filter(Boolean).map((a) => [a!._id, a!]),
     );
+    const shown = await scrubWalkInSongs(ctx, rows);
     return (
       await Promise.all(
-        rows.map(async (r) => ({
+        shown.map(async (r) => ({
           ...r,
           artistName: artists.get(r.artistId)?.name ?? "Unknown",
           coverUrl: r.coverArtId ? await fileUrl(ctx, r.coverArtId) : null,
@@ -132,12 +135,16 @@ export const get = query({
             .filter((a) => walkInContactsHidden(a, caps))
             .map((a) => a!._id as string),
         );
-    const shownSessions = sessions
-      .sort((a, b) => a.startTime - b.startTime)
-      .map((s) => (hideArtist || walkInIds.has(s.artistId) ? stripBookedContact(s) : s));
+    const shownSessions = await scrubWalkInSessions(
+      ctx,
+      sessions
+        .sort((a, b) => a.startTime - b.startTime)
+        .map((s) => (hideArtist || walkInIds.has(s.artistId) ? stripBookedContact(s) : s)),
+    );
+    const [shownSong] = await scrubWalkInSongs(ctx, [song]);
 
     return {
-      ...song,
+      ...shownSong,
       artist: hideArtist && artist ? stripArtistContacts(artist) : artist,
       coverUrl: song.coverArtId ? await fileUrl(ctx, song.coverArtId) : null,
       sessions: shownSessions,
@@ -301,7 +308,8 @@ export const picker = query({
     const orgId = await currentOrg(ctx);
     let rows = await ctx.db.query("songs").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     if (artistId) rows = rows.filter((r) => r.artistId === artistId);
-    return rows.map((r) => ({ _id: r._id, title: r.title, stage: r.stage }));
+    const shown = await scrubWalkInSongs(ctx, rows);
+    return shown.map((r) => ({ _id: r._id, title: r.title, stage: r.stage }));
   },
 });
 

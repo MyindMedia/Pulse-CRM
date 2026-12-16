@@ -5,7 +5,7 @@ import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
 import { requireCapability, resolveViewer } from "./lib/access";
-import { callerCapabilities, canSeeWalkInContacts, isWalkInClient, stripBookedContact } from "./lib/visitorContacts";
+import { scrubWalkInSessions } from "./lib/visitorContacts";
 import { notify } from "./lib/notify";
 import { closureReason } from "./lib/holidays";
 
@@ -466,17 +466,9 @@ export async function ensureSessionShift(
   };
 }
 
-/** Raw session rows for the caller's own schedule, without a walk-in's
- *  booked contact when the caller lacks visitors.read (#221 M2). */
+/** Raw session rows for the caller's own schedule: without a walk-in's
+ *  booked contact, and with the walk-in's email or phone scrubbed from the
+ *  session's free text, when the caller lacks visitors.read (#221 M2). */
 async function stripWalkInBookedContacts(ctx: QueryCtx, sessions: Doc<"sessions">[]): Promise<Doc<"sessions">[]> {
-  if (!sessions.some((s) => s.bookedContact)) return sessions;
-  const caps = await callerCapabilities(ctx);
-  if (canSeeWalkInContacts(caps)) return sessions;
-  return Promise.all(
-    sessions.map(async (s) => {
-      if (!s.bookedContact) return s;
-      const artist = await ctx.db.get(s.artistId);
-      return artist && isWalkInClient(artist) ? stripBookedContact(s) : s;
-    }),
-  );
+  return scrubWalkInSessions(ctx, sessions);
 }

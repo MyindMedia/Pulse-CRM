@@ -78,6 +78,26 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** Separators people put between the digits of a phone number. */
+const PHONE_SEP = "[\\s.\\-\\u2013\\u2014()]*";
+
+/** A pattern that matches a phone number however its digits are grouped:
+ *  5550177, 555-0177, 555 0177, 555.0177, (555) 0177, (555)0177, and for a
+ *  10-digit number (415) 555-0142, 415.555.0142, +1 415 555 0142 and so on.
+ *  Listing fixed forms missed the parenthesised 7-digit form "(555) 0177"
+ *  (QA #221 re-check of 7dc1d7f, Low). Null when there are fewer than 7
+ *  digits, so a short fragment never matches unrelated numbers. */
+export function phonePattern(phone: string | null | undefined): RegExp | null {
+  const digits = phone?.replace(/\D/g, "") ?? "";
+  if (digits.length < 7) return null;
+  const local = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  const body = [...local].join(PHONE_SEP);
+  const country = local !== digits || local.length === 10 ? "(?:\\+?1" + PHONE_SEP + ")?" : "";
+  // Not inside a longer run of digits (an id, an invoice number).
+  // A leading "(" around the first group goes with the number: "(555) 0177".
+  return new RegExp("(?<!\\d)" + country + "\\(?" + body + "\\)?" + "(?!\\d)", "g");
+}
+
 /** Written forms of a phone number worth matching in free text. */
 export function phoneVariants(phone: string | null | undefined): string[] {
   const raw = phone?.trim();
@@ -92,6 +112,10 @@ export function phoneVariants(phone: string | null | undefined): string[] {
       for (const form of [`${a}-${b}-${c}`, `${a}.${b}.${c}`, `${a} ${b} ${c}`, `(${a}) ${b}-${c}`, `(${a})${b}-${c}`]) out.add(form);
       if (local !== digits) out.add(`+1 ${a}-${b}-${c}`);
     }
+    if (local.length === 7) {
+      const a = local.slice(0, 3), b = local.slice(3);
+      for (const form of [`${a}-${b}`, `${a}.${b}`, `${a} ${b}`, `(${a}) ${b}`, `(${a})${b}`]) out.add(form);
+    }
   }
   // Longest first so "+1 555-014-2..." is replaced before its tail.
   return [...out].filter((v) => v.replace(/\D/g, "").length >= 7).sort((x, y) => y.length - x.length);
@@ -105,9 +129,10 @@ export function scrubWalkInText<T extends string | null | undefined>(text: T, ar
   let out: string = text;
   const email = artist.email?.trim();
   if (email && email.length >= 3) out = out.replace(new RegExp(escapeRe(email), "gi"), HIDDEN_CONTACT);
-  for (const v of phoneVariants(artist.phone)) {
-    out = out.replace(new RegExp(escapeRe(v), "g"), HIDDEN_CONTACT);
-  }
+  const raw = artist.phone?.trim();
+  if (raw && raw.replace(/\D/g, "").length < 7) out = out.replace(new RegExp(escapeRe(raw), "g"), HIDDEN_CONTACT);
+  const pattern = phonePattern(artist.phone);
+  if (pattern) out = out.replace(pattern, HIDDEN_CONTACT);
   return out as T;
 }
 
@@ -227,4 +252,152 @@ export function scrubStringsDeep<T>(value: T, scrub: (s: string) => string): T {
     return out as T;
   }
   return value;
+}
+
+/* ── Free text on a session or its artist (QA #221 re-check of 7dc1d7f) ──
+ *
+ * Session notes, the staff notes on a booking (sessionNotes), the recall
+ * sheet notes, titles, and project or song text can repeat a walk-in's
+ * email or phone. For a caller without visitors.read, the walk-in's own
+ * email and phone are scrubbed from that text whenever the session's (or
+ * song's) artist is a walk-in. Names stay. */
+
+/** Free-text fields on a session document. */
+export const SESSION_TEXT_FIELDS = [
+  "title",
+  "notes",
+  "customService",
+  "declineReason",
+  "gearRequestNote",
+] as const;
+
+type DbCtx = QueryCtx | MutationCtx;
+
+/** The walk-in behind each of `artistIds`, for a caller without
+ *  visitors.read. Null when the caller may see walk-in contacts (nothing
+ *  to scrub). */
+export async function hiddenWalkInsById(
+  ctx: DbCtx,
+  artistIds: Iterable<string>,
+): Promise<Map<string, Doc<"artists">> | null> {
+  const caps = await callerCapabilities(ctx);
+  if (canSeeWalkInContacts(caps)) return null;
+  const out = new Map<string, Doc<"artists">>();
+  for (const id of new Set(artistIds)) {
+    const artist = await ctx.db.get(id as Doc<"artists">["_id"]);
+    if (artist && isWalkInClient(artist)) out.set(id, artist);
+  }
+  return out;
+}
+
+/** A copy of `doc` with the given string fields scrubbed of the walk-in's
+ *  email and phone, and `bookedContact` dropped. */
+export function scrubWalkInFields<T extends object>(
+  doc: T,
+  artist: ContactLike,
+  fields: readonly string[],
+  dropBookedContact = false,
+): T {
+  const out: Record<string, unknown> = { ...(doc as Record<string, unknown>) };
+  for (const f of fields) {
+    if (typeof out[f] === "string") out[f] = scrubWalkInText(out[f] as string, artist);
+  }
+  const next = out as T;
+  return dropBookedContact ? stripBookedContact(next) : next;
+}
+
+/** Sessions as a caller without visitors.read may see them: for a session
+ *  whose artist is a walk-in, the booked contact is dropped and the
+ *  session's free text is scrubbed of the walk-in's email and phone. The
+ *  artist is read from each row's `artistId`. */
+export async function scrubWalkInSessions<T extends object>(
+  ctx: DbCtx,
+  rows: T[],
+  fields: readonly string[] = SESSION_TEXT_FIELDS,
+): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const idOf = (r: T) => (r as { artistId?: unknown }).artistId;
+  const ids = rows.map(idOf).filter((id): id is string => typeof id === "string");
+  if (ids.length === 0) return rows;
+  const hidden = await hiddenWalkInsById(ctx, ids);
+  if (!hidden || hidden.size === 0) return rows;
+  return rows.map((r) => {
+    const id = idOf(r);
+    const artist = typeof id === "string" ? hidden.get(id) : undefined;
+    return artist ? scrubWalkInFields(r, artist, fields, true) : r;
+  });
+}
+
+/** One session, scrubbed as scrubWalkInSessions does. */
+export async function scrubWalkInSession<T extends object>(ctx: DbCtx, row: T): Promise<T> {
+  return (await scrubWalkInSessions(ctx, [row]))[0];
+}
+
+/** Rows that belong to one session (its recall sheet, its staff notes),
+ *  scrubbed of that session's walk-in artist's email and phone in `fields`,
+ *  for a caller without visitors.read. */
+export async function scrubWalkInSessionChildren<T extends object>(
+  ctx: DbCtx,
+  session: { artistId?: unknown },
+  rows: T[],
+  fields: readonly string[],
+): Promise<T[]> {
+  if (rows.length === 0 || typeof session.artistId !== "string") return rows;
+  const hidden = await hiddenWalkInsById(ctx, [session.artistId]);
+  const artist = hidden?.get(session.artistId);
+  if (!artist) return rows;
+  return rows.map((r) => scrubWalkInFields(r, artist, fields));
+}
+
+/** Free-text fields on a song document. */
+export const SONG_TEXT_FIELDS = ["title", "brief"] as const;
+
+/** Songs whose artist is a walk-in, with the walk-in's email and phone
+ *  scrubbed from the song's free text (title, brief) and from reference
+ *  track notes, for a caller without visitors.read. */
+export async function scrubWalkInSongs<T extends object>(ctx: DbCtx, rows: T[]): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const ids = rows.map((r) => (r as { artistId?: unknown }).artistId).filter((id): id is string => typeof id === "string");
+  if (ids.length === 0) return rows;
+  const hidden = await hiddenWalkInsById(ctx, ids);
+  if (!hidden || hidden.size === 0) return rows;
+  return rows.map((r) => {
+    const id = (r as { artistId?: unknown }).artistId;
+    const artist = typeof id === "string" ? hidden.get(id) : undefined;
+    if (!artist) return r;
+    const out = scrubWalkInFields(r, artist, SONG_TEXT_FIELDS) as T & { referenceTracks?: unknown };
+    if (Array.isArray(out.referenceTracks)) {
+      out.referenceTracks = out.referenceTracks.map((t: Record<string, unknown>) => ({
+        ...t,
+        title: typeof t.title === "string" ? scrubWalkInText(t.title, artist) : t.title,
+        note: typeof t.note === "string" ? scrubWalkInText(t.note, artist) : t.note,
+      }));
+      for (const t of out.referenceTracks as Record<string, unknown>[]) {
+        if (t.note === undefined) delete t.note;
+      }
+    }
+    return out;
+  });
+}
+
+/** Projects for a caller without visitors.read: every walk-in's email and
+ *  phone is scrubbed from the project's name and notes, and from its task
+ *  titles. A project has no artist column, so all of the studio's walk-ins
+ *  are matched. */
+export async function scrubWalkInProjects<T extends object>(ctx: DbCtx, orgId: string, rows: T[]): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const caps = await callerCapabilities(ctx);
+  if (canSeeWalkInContacts(caps)) return rows;
+  const walkIns = await walkInArtistsOf(ctx, orgId);
+  if (walkIns.length === 0) return rows;
+  return rows.map((r) => {
+    let out = r as T & { tasks?: unknown };
+    for (const w of walkIns) {
+      out = scrubWalkInFields(out, w, ["name", "notes"]);
+      if (Array.isArray(out.tasks)) {
+        out = { ...out, tasks: out.tasks.map((t: Record<string, unknown>) => scrubWalkInFields(t, w, ["title"])) };
+      }
+    }
+    return out;
+  });
 }

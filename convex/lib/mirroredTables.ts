@@ -285,7 +285,9 @@ function holdsGate(
 // (source visitor_qr) already cached under m2 are dropped.
 // m4: intern devices re-snapshot sessions and clientMessages so a walk-in's
 // booked contact and quoted email or phone cached under m3 are dropped.
-const MIRROR_EPOCH = "m4";
+// m5: intern devices re-snapshot sessions, songs and projects so a walk-in's
+// email or phone typed into notes, titles or briefs cached under m4 is dropped.
+const MIRROR_EPOCH = "m5";
 
 export function mirrorSightTag(viewer: MirrorViewer): string {
   const sight = moneySight(viewer.capabilities);

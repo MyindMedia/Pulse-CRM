@@ -2,6 +2,7 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { staffSession, staffSessionOrNull, canModerate } from "./lib/sessionAccess";
+import { scrubWalkInSessionChildren } from "./lib/visitorContacts";
 
 /* ============================================================
    Session notes: staff-only notes on one booking, written from the
@@ -31,8 +32,15 @@ export const list = query({
       .order("desc")
       .take(MAX_LIST);
     const moderator = canModerate(access.viewer);
-    return rows
-      .filter((r) => r.orgId === access.orgId)
+    // Staff notes on a walk-in's booking can repeat the walk-in's email or
+    // phone; scrub them for a caller without visitors.read (#221).
+    const shown = await scrubWalkInSessionChildren(
+      ctx,
+      access.session,
+      rows.filter((r) => r.orgId === access.orgId),
+      ["body"],
+    );
+    return shown
       .map((r) => ({
         _id: r._id,
         body: r.body,

@@ -25,13 +25,16 @@ import {
 import type { QueryCtx } from "./_generated/server";
 import {
   canSeeWalkInContacts,
+  scrubWalkInFields,
   scrubWalkInText,
-  stripBookedContact,
+  SESSION_TEXT_FIELDS,
+  SONG_TEXT_FIELDS,
   walkInArtistsOf,
 } from "./lib/visitorContacts";
 
 /** Mirror rows that can carry a walk-in's contact without being the walk-in
- *  row itself: a session's `bookedContact`, and a message body or subject
+ *  row itself: a session's `bookedContact` and free text, a song's brief, a
+ *  project's notes, and a message body or subject
  *  that quotes the walk-in's email or phone. The walk-in artist rows are
  *  already dropped by rowAllowed (#221, M2 on 2026-12-16). */
 async function scrubMirrorDocs(
@@ -42,13 +45,33 @@ async function scrubMirrorDocs(
   docs: Record<string, unknown>[],
 ): Promise<Record<string, unknown>[]> {
   if (canSeeWalkInContacts(viewer.capabilities)) return docs;
-  if (table !== "sessions" && table !== "clientMessages") return docs;
-  if (table === "sessions" && !docs.some((d) => "bookedContact" in d)) return docs;
+  if (table !== "sessions" && table !== "clientMessages" && table !== "songs" && table !== "projects") return docs;
   const walkIns = await walkInArtistsOf(ctx, orgId);
   if (walkIns.length === 0) return docs;
   const ids = new Set(walkIns.map((a) => a._id as string));
   if (table === "sessions") {
-    return docs.map((d) => (typeof d.artistId === "string" && ids.has(d.artistId) ? stripBookedContact(d) : d));
+    // The booked contact, and the walk-in's email or phone typed into the
+    // session's own free text (notes, title, ...) leave (#221 re-check).
+    return docs.map((d) =>
+      typeof d.artistId === "string" && ids.has(d.artistId)
+        ? scrubWalkInFields(d, walkIns.find((a) => (a._id as string) === d.artistId), SESSION_TEXT_FIELDS, true)
+        : d,
+    );
+  }
+  if (table === "songs") {
+    return docs.map((d) =>
+      typeof d.artistId === "string" && ids.has(d.artistId)
+        ? scrubWalkInFields(d, walkIns.find((a) => (a._id as string) === d.artistId), SONG_TEXT_FIELDS)
+        : d,
+    );
+  }
+  if (table === "projects") {
+    // A project has no artist column: scrub every walk-in's email and phone.
+    return docs.map((d) => {
+      let out = d;
+      for (const w of walkIns) out = scrubWalkInFields(out, w, ["name", "notes"]);
+      return out;
+    });
   }
   return docs.map((d) => {
     const own = typeof d.artistId === "string" ? walkIns.find((a) => (a._id as string) === d.artistId) : undefined;

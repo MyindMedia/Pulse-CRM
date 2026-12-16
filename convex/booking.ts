@@ -20,8 +20,8 @@ import { internal } from "./_generated/api";
 import { currentOrg } from "./lib/tenant";
 import {
   callerCapabilitiesOrNull,
-  scrubWalkInText,
-  stripBookedContact,
+  scrubWalkInFields,
+  SESSION_TEXT_FIELDS,
   walkInContactsHidden,
 } from "./lib/visitorContacts";
 import { notify, notifyTeam } from "./lib/notify";
@@ -659,7 +659,7 @@ export const booking = query({
     const hideWalkIn = caps !== null && walkInContactsHidden(await ctx.db.get(found.artistId), caps);
     const walkIn = hideWalkIn ? await ctx.db.get(found.artistId) : null;
     const session = hideWalkIn
-      ? { ...stripBookedContact(found), notes: scrubWalkInText(found.notes, walkIn) }
+      ? scrubWalkInFields(found, walkIn, SESSION_TEXT_FIELDS, true)
       : found;
     const sessionId = session._id;
     const [room, artist, payments, org, engineer] = await Promise.all([
