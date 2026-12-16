@@ -5,7 +5,7 @@ import { v } from "convex/values";
 import { stripeClient, priceIdForTier, hasPriceId, tierForPriceId } from "./lib/stripe";
 import { TIERS, PLATFORM_TRIAL_DAYS } from "./lib/pricing";
 import {
-  FOUNDING_COUPON_ENV, buildSubscriptionCheckoutParams, resolveFoundingDiscounts, isBetaPlan, trialSpec,
+  FOUNDING_COUPON_ENV, buildSubscriptionCheckoutParams, resolveFoundingDiscounts, forgetFoundingDiscount, isDiscountError, isBetaPlan, trialSpec,
   type CheckoutDiscount,
 } from "./lib/trialCheckout";
 import { assertNoLiveSubscription } from "./agencyBilling";
@@ -113,7 +113,8 @@ export const beginBetaConversionCheckout = action({
     const trial = termEnd ? trialSpec({ trialEndsAt: termEnd, now: Date.now() }) : { kind: "none" as const };
 
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-    const session = await stripe.checkout.sessions.create(
+    const { session } = await createCheckoutSession(
+      stripe,
       buildSubscriptionCheckoutParams({
         customer,
         lineItems: [{ price: priceId, quantity: 1 }],
@@ -123,6 +124,7 @@ export const beginBetaConversionCheckout = action({
         successUrl: `${baseUrl}/billing/added?session_id={CHECKOUT_SESSION_ID}&plan=1`,
         cancelUrl: `${baseUrl}/billing`,
       }),
+      discounts,
     );
     return { checkoutUrl: session.url, deferredUntil: trial.kind === "until" ? trial.at : null };
   },
@@ -188,6 +190,33 @@ export const myPlan = query({
    and claimCheckout links it to the paid subscription.
    ============================================================ */
 
+/** Create a subscription Checkout session. If Stripe rejects the founding
+ *  discount (for example the coupon or promotion code was deactivated after it
+ *  was cached), forget the cached id and retry once without the discount, so
+ *  checkout still opens with the trial. Any other error is rethrown. */
+async function createCheckoutSession(
+  stripe: ReturnType<typeof stripeClient>,
+  params: ReturnType<typeof buildSubscriptionCheckoutParams>,
+  discounts: CheckoutDiscount[] | undefined,
+): Promise<{
+  session: Awaited<ReturnType<ReturnType<typeof stripeClient>["checkout"]["sessions"]["create"]>>;
+  discountApplied: boolean;
+}> {
+  try {
+    const session = await stripe.checkout.sessions.create(params);
+    return { session, discountApplied: Boolean(discounts) };
+  } catch (err) {
+    if (!discounts || !isDiscountError(err)) throw err;
+    console.warn(
+      `Founding offer discount rejected by Stripe (${String((err as Error)?.message ?? err)}). Cleared the cached id and retrying checkout without the discount.`,
+    );
+    forgetFoundingDiscount(process.env[FOUNDING_COUPON_ENV]);
+    const { discounts: _dropped, ...rest } = params as typeof params & { discounts?: unknown };
+    const session = await stripe.checkout.sessions.create(rest as typeof params);
+    return { session, discountApplied: false };
+  }
+}
+
 /** The pay-first signup checkout, shared by the pricing page and the resume
  *  link in a reminder email. The lead id rides in metadata so the webhook can
  *  close the lead the moment the checkout completes. */
@@ -217,7 +246,8 @@ export async function createSignupCheckout(args: {
     ...(args.leadId ? { leadId: args.leadId } : {}),
   };
   const studioName = args.studioName?.trim();
-  const session = await stripe.checkout.sessions.create(
+  const { session, discountApplied } = await createCheckoutSession(
+    stripe,
     buildSubscriptionCheckoutParams({
       lineItems: [{ price: priceId, quantity: 1 }],
       customerEmail: args.email,
@@ -237,8 +267,9 @@ export async function createSignupCheckout(args: {
       successUrl: `${baseUrl}/welcome/activate?session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${baseUrl}/pricing`,
     }),
+    discounts,
   );
-  return { checkoutUrl: session.url, earlyAdopter: Boolean(discounts), sessionId: session.id };
+  return { checkoutUrl: session.url, earlyAdopter: discountApplied, sessionId: session.id };
 }
 
 /** Public (no auth) - start a pay-first signup checkout for a self-serve tier.
@@ -271,8 +302,13 @@ export const beginPublicCheckout = action({
         country: args.country,
       });
     }
-    const repeatEmail = lead
-      ? await ctx.runQuery(internal.signupLeads._emailConverted, { email: lead.email })
+    // With no email in the dialog, fall back to the signed-in Clerk user's
+    // email, when there is one. Anonymous checkouts with no email cannot be
+    // matched to an earlier trial (documented follow-up).
+    const identityEmail = lead ? null : ((await ctx.auth.getUserIdentity())?.email ?? null);
+    const checkEmail = lead?.email ?? identityEmail;
+    const repeatEmail = checkEmail
+      ? await ctx.runQuery(internal.signupLeads._emailConverted, { email: checkEmail })
       : false;
     const out = await createSignupCheckout({
       tier,

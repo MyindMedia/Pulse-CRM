@@ -418,3 +418,20 @@ export async function resolveFoundingDiscounts(
     return undefined;
   }
 }
+
+/** True when a Stripe error is about the discount itself (coupon or promotion
+ *  code invalid, expired, used up, or gone), not about the rest of the
+ *  checkout. Only these errors trigger the retry without the discount. */
+export function isDiscountError(err: unknown): boolean {
+  const e = err as { message?: string; param?: string; code?: string } | null;
+  if (!e) return false;
+  if (typeof e.param === "string" && /discount|coupon|promotion/i.test(e.param)) return true;
+  if (typeof e.code === "string" && /coupon|promotion/i.test(e.code)) return true;
+  const m = String(e.message ?? "");
+  return /coupon|promotion code|promotion_code|discount/i.test(m);
+}
+
+/** Forget the cached founding offer id, e.g. after Stripe rejected it. */
+export function forgetFoundingDiscount(id: string | undefined | null): void {
+  foundingCache.delete((id ?? "").trim());
+}

@@ -15,11 +15,15 @@ const calls: {
   couponsCreated: number;
   couponLookups: string[];
   promoLookups: Record<string, unknown>[];
+  rejectDiscount: boolean;
+  otherError: boolean;
 } = {
   checkout: [],
   couponsCreated: 0,
   couponLookups: [],
   promoLookups: [],
+  rejectDiscount: false,
+  otherError: false,
 };
 
 // Coupons that exist in the mocked Stripe account, and active promotion codes by code.
@@ -58,6 +62,15 @@ vi.mock("./lib/stripe", async (orig) => {
         sessions: {
           create: async (params: Record<string, unknown>) => {
             calls.checkout.push(params);
+            if (calls.otherError) {
+              throw Object.assign(new Error("Invalid API Key provided"), { statusCode: 401 });
+            }
+            if (calls.rejectDiscount && params.discounts) {
+              throw Object.assign(new Error("Coupon expired: this coupon is no longer valid."), {
+                type: "StripeInvalidRequestError",
+                param: "discounts[0][coupon]",
+              });
+            }
             return { id: `cs_${calls.checkout.length}`, url: `https://checkout.stripe.test/${calls.checkout.length}` };
           },
         },
@@ -79,6 +92,8 @@ beforeEach(() => {
   calls.couponsCreated = 0;
   calls.couponLookups.length = 0;
   calls.promoLookups.length = 0;
+  calls.rejectDiscount = false;
+  calls.otherError = false;
   clearFoundingDiscountCache();
   for (const tier of ["CORE", "GROWTH", "MAX"])
     for (const i of ["MONTHLY", "ANNUAL"]) vi.stubEnv(`STRIPE_PRICE_${tier}_${i}`, `price_${tier}_${i}`);
@@ -230,5 +245,140 @@ describe("one trial and founding offer per email", () => {
     const other = calls.checkout[2] as Params;
     expect(other.subscription_data.trial_period_days).toBe(14);
     expect(other.discounts).toEqual([{ coupon: "founding_50_3mo" }]);
+  });
+});
+
+describe("Stripe rejects the founding discount at checkout", () => {
+  it("clears the cache and retries once without the discount, keeping the trial", async () => {
+    vi.stubEnv("STRIPE_FOUNDING_COUPON_ID", "founding_50_3mo");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = convexTest(schema);
+    // First checkout resolves and caches the coupon.
+    await t.action(api.billing.beginPublicCheckout, { tier: "growth", interval: "month" });
+    expect((calls.checkout[0] as Params).discounts).toEqual([{ coupon: "founding_50_3mo" }]);
+    expect(calls.couponLookups).toHaveLength(1);
+
+    // The coupon is deactivated in Stripe afterwards.
+    calls.rejectDiscount = true;
+    const r = await t.action(api.billing.beginPublicCheckout, { tier: "growth", interval: "month" });
+    expect(r.checkoutUrl).toContain("checkout.stripe.test");
+    expect(r.earlyAdopter).toBe(false);
+    expect(calls.checkout).toHaveLength(3);
+    expect((calls.checkout[1] as Params).discounts).toEqual([{ coupon: "founding_50_3mo" }]);
+    const retry = calls.checkout[2] as Params;
+    expect(retry.discounts).toBeUndefined();
+    expect(retry.subscription_data.trial_period_days).toBe(14);
+    expect(retry.payment_method_collection).toBe("always");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("retrying checkout without the discount"));
+
+    // Cache cleared: the next checkout looks the coupon up again instead of
+    // reusing the rejected id. Stripe now reports it invalid, so no discount.
+    calls.rejectDiscount = false;
+    coupons.delete("founding_50_3mo");
+    try {
+      const r2 = await t.action(api.billing.beginPublicCheckout, { tier: "core", interval: "month" });
+      expect(r2.earlyAdopter).toBe(false);
+      expect((calls.checkout[3] as Params).discounts).toBeUndefined();
+      expect(calls.couponLookups.length).toBeGreaterThan(1);
+    } finally {
+      coupons.add("founding_50_3mo");
+    }
+  });
+
+  it("does not retry errors that are not about the discount", async () => {
+    vi.stubEnv("STRIPE_FOUNDING_COUPON_ID", "founding_50_3mo");
+    const t = convexTest(schema);
+    calls.otherError = true;
+    await expect(
+      t.action(api.billing.beginPublicCheckout, { tier: "growth", interval: "month" }),
+    ).rejects.toThrow(/Invalid API Key/);
+    expect(calls.checkout).toHaveLength(1);
+  });
+
+  it("recognises coupon and promotion code errors", async () => {
+    const { isDiscountError } = await import("./lib/trialCheckout");
+    expect(isDiscountError({ message: "No such coupon: 'abc'" })).toBe(true);
+    expect(isDiscountError({ message: "This promotion code is inactive" })).toBe(true);
+    expect(isDiscountError({ message: "Bad request", param: "discounts[0][promotion_code]" })).toBe(true);
+    expect(isDiscountError({ message: "Invalid API Key provided" })).toBe(false);
+    expect(isDiscountError(null)).toBe(false);
+  });
+});
+
+describe("one trial per inbox", () => {
+  async function convertAll(t: ReturnType<typeof convexTest>) {
+    await t.run(async (ctx) => {
+      for (const lead of await ctx.db.query("signupLeads").collect()) {
+        await ctx.db.patch(lead._id, { status: "converted", convertedAt: Date.now() });
+      }
+    });
+  }
+
+  it("treats plus-aliases, case and Gmail dots as the same inbox", async () => {
+    vi.stubEnv("STRIPE_FOUNDING_COUPON_ID", "founding_50_3mo");
+    const t = convexTest(schema);
+    await t.action(api.billing.beginPublicCheckout, {
+      tier: "growth", interval: "month", email: "ana.b@gmail.com", studioName: "Blue Room",
+    });
+    await convertAll(t);
+    for (const email of ["ANA+trial2@studio-not-gmail.com", "ana.b+again@gmail.com", "Anab@googlemail.com", " Ana.B@Gmail.com "]) {
+      calls.checkout.length = 0;
+      await t.action(api.billing.beginPublicCheckout, { tier: "growth", interval: "month", email, studioName: "Blue Room" });
+      const p = calls.checkout[0] as Params;
+      const sameInbox = !email.includes("studio-not-gmail");
+      expect(p.subscription_data.trial_period_days, email).toBe(sameInbox ? undefined : 14);
+    }
+  });
+
+  it("plus-aliases on a non-Gmail domain are the same inbox too", async () => {
+    vi.stubEnv("STRIPE_FOUNDING_COUPON_ID", "founding_50_3mo");
+    const t = convexTest(schema);
+    await t.action(api.billing.beginPublicCheckout, {
+      tier: "growth", interval: "month", email: "owner@blueroom.com", studioName: "Blue Room",
+    });
+    await convertAll(t);
+    calls.checkout.length = 0;
+    await t.action(api.billing.beginPublicCheckout, {
+      tier: "growth", interval: "month", email: "Owner+second@blueroom.com", studioName: "Blue Room",
+    });
+    const p = calls.checkout[0] as Params;
+    expect(p.subscription_data.trial_period_days).toBeUndefined();
+    expect(p.discounts).toBeUndefined();
+  });
+
+  it("canonicalInbox leaves other dots alone and never strips a whole local part", async () => {
+    const { canonicalInbox } = await import("./lib/emailKey");
+    expect(canonicalInbox("A.B+x@Example.com")).toBe("a.b@example.com");
+    expect(canonicalInbox("+x@example.com")).toBe("+x@example.com");
+    expect(canonicalInbox("a.b+x@gmail.com")).toBe("ab@gmail.com");
+    expect(canonicalInbox(undefined)).toBe("");
+  });
+});
+
+describe("checkout with no email entered", () => {
+  it("uses the signed-in user's email to spot an earlier converted signup", async () => {
+    vi.stubEnv("STRIPE_FOUNDING_COUPON_ID", "founding_50_3mo");
+    const t = convexTest(schema);
+    await t.action(api.billing.beginPublicCheckout, {
+      tier: "growth", interval: "month", email: "repeat@blueroom.com", studioName: "Blue Room",
+    });
+    await t.run(async (ctx) => {
+      for (const lead of await ctx.db.query("signupLeads").collect()) {
+        await ctx.db.patch(lead._id, { status: "converted", convertedAt: Date.now() });
+      }
+    });
+
+    calls.checkout.length = 0;
+    await t
+      .withIdentity({ subject: "user_repeat", email: "Repeat+again@blueroom.com" })
+      .action(api.billing.beginPublicCheckout, { tier: "growth", interval: "month" });
+    expect((calls.checkout[0] as Params).subscription_data.trial_period_days).toBeUndefined();
+    expect((calls.checkout[0] as Params).discounts).toBeUndefined();
+
+    // Anonymous checkout with no email still gets the trial and the offer.
+    calls.checkout.length = 0;
+    await t.action(api.billing.beginPublicCheckout, { tier: "growth", interval: "month" });
+    expect((calls.checkout[0] as Params).subscription_data.trial_period_days).toBe(14);
+    expect((calls.checkout[0] as Params).discounts).toEqual([{ coupon: "founding_50_3mo" }]);
   });
 });

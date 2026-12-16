@@ -4,7 +4,7 @@ import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { normalizeEmail, validEmail } from "./lib/emailKey";
+import { canonicalInbox, normalizeEmail, validEmail } from "./lib/emailKey";
 import { resolveViewer } from "./lib/access";
 import { platformAgencyId } from "./lib/platformAgency";
 import {
@@ -48,11 +48,13 @@ async function leadsFor(ctx: MutationCtx, email: string) {
 export const _emailConverted = internalQuery({
   args: { email: v.string() },
   handler: async (ctx, { email }): Promise<boolean> => {
-    const rows = await ctx.db
-      .query("signupLeads")
-      .withIndex("by_email", (q) => q.eq("email", normalizeEmail(email)))
-      .collect();
-    return rows.some((r) => r.status === "converted");
+    // Plus-aliases and Gmail dots reach the same inbox, so compare the
+    // canonical inbox. Signup leads are a small table (unconverted leads are
+    // deleted after the retention window), so one scan is cheap.
+    const inbox = canonicalInbox(email);
+    if (!inbox) return false;
+    const rows = await ctx.db.query("signupLeads").collect();
+    return rows.some((r) => r.status === "converted" && canonicalInbox(r.email) === inbox);
   },
 });
 
