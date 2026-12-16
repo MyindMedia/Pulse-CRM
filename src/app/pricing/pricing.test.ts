@@ -23,7 +23,6 @@ vi.mock("convex/react", () => ({
   useQuery: () => undefined,
   useAction: () => async () => ({ checkoutUrl: null }),
 }));
-vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ isLoaded: true, isSignedIn: false }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/pricing" }));
 vi.mock("@/components/shell/theme-toggle", () => ({ ThemeToggle: () => null }));
 

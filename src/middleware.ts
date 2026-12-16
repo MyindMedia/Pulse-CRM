@@ -1,5 +1,5 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { NextRequest, NextResponse, type NextFetchEvent } from "next/server";
 import { IS_STAGING } from "@/lib/deploy-env";
 import {
   PRIMARY_ORIGIN,
@@ -44,6 +44,7 @@ const isPublicRoute = createRouteMatcher([
   "/terms",
   "/support", // the App Store listing's support URL - App Review opens it signed out
   "/mobile", // the App Store download page - must be reachable signed out and scrapeable
+  "/mobile/(.*)", // its social card (opengraph-image, twitter-image) — a bare "/mobile" does not cover these
   "/.well-known/apple-app-site-association", // iOS Universal Link verification
   "/plaid/oauth", // native bank OAuth returns without requiring a web login
   "/google/callback", // Google OAuth return: forwards to Convex, which redirects into the app
@@ -96,6 +97,16 @@ const isPublicRoute = createRouteMatcher([
   "/mypulse/(.*)",
   "/__clerk(.*)", // satellite Frontend API proxy - handled by frontendApiProxy
 ]);
+
+
+/** Whether a signed-out request should skip auth.protect(). Used by tests;
+ *  scrapers hit these paths on Clerk-keyed builds and a 307 to /sign-in
+ *  hands them the login page instead of the image. */
+export function isPublicPath(pathname: string): boolean {
+  const url = new URL(pathname, "https://studiopulse.tech");
+  return isPublicRoute(new NextRequest(url));
+}
+
 
 const handler = CLERK_ENABLED
   ? clerkMiddleware(
@@ -200,6 +211,12 @@ export function isProductionUiLab(pathname: string, staging: boolean): boolean {
    production; keep the two the same. */
 const DEMO_FORM_URL = "https://go.studiopulse.tech/demo";
 
+/** /demo and /demo/ both go to the demo form. The trailing-slash form used to
+ *  miss the exact-match check, fall through to Clerk, and land on /sign-in. */
+export function isDemoPath(pathname: string): boolean {
+  return pathname === "/demo" || pathname === "/demo/";
+}
+
 export default async function middleware(req: NextRequest, event: NextFetchEvent) {
   // The page's own notFound() runs after Next has begun streaming, so it can
   // only render "not found" under a 200. The status has to be set here.
@@ -210,7 +227,7 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
     });
   }
   // Public product-demo redirect must run before Clerk protects app routes.
-  if (req.nextUrl.pathname === "/demo") {
+  if (isDemoPath(req.nextUrl.pathname)) {
     // The demo form shows under our own address: go.studiopulse.tech/demo is a
     // short link that frames the form, so the visitor never lands on the form
     // host's domain. The query string rides along so UTM tags reach the lead.
