@@ -36,7 +36,7 @@ export function Pricing() {
                   )}
                 >
                   {t.introBadge && (
-                    <p className="font-meta text-[0.625rem] uppercase tracking-[0.12em] text-gold-deep">
+                    <p className="font-meta text-[0.625rem] uppercase tracking-[0.12em] text-[#6b5410]">
                       {t.introBadge}
                     </p>
                   )}

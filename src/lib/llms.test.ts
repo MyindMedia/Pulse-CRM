@@ -25,6 +25,13 @@ describe("llms.txt", () => {
     for (const body of [llmsTxt(), llmsFullTxt()]) {
       expect(body).not.toMatch(/—/);
       expect(body).not.toMatch(/\bCRM\b/);
+    }
+  });
+});
+
+describe("llms.txt naming (spec 05)", () => {
+  it("names Pulse OS and the Pulse app, never the old names", () => {
+    for (const body of [llmsTxt(), llmsFullTxt()]) {
       expect(body).not.toMatch(/My Studio Pulse/);
       expect(body).not.toMatch(/recording studio management software/i);
       expect(body).toContain("the Pulse app");
