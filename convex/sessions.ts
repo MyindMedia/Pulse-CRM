@@ -7,6 +7,7 @@ import { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { resolveViewer } from "./lib/access";
+import { callerCapabilities, isWalkInClient, stripBookedContact, walkInContactsHidden } from "./lib/visitorContacts";
 import {
   assertNoBufferConflict,
   recomputeRoomStatus,
@@ -56,8 +57,13 @@ async function hydrate(ctx: QueryCtx, s: Doc<"sessions">) {
     s.roomId ? ctx.db.get(s.roomId) : null,
     s.engineerId ? ctx.db.get(s.engineerId) : null,
   ]);
+  // The walk-in's name stays; the contact the booking was made with leaves
+  // for a caller without visitors.read (#221 M2).
+  const row = artist && isWalkInClient(artist) && s.bookedContact && walkInContactsHidden(artist, await callerCapabilities(ctx))
+    ? stripBookedContact(s)
+    : s;
   return {
-    ...s,
+    ...row,
     artistName: artist?.name ?? "Unknown",
     songTitle: song?.title ?? null,
     roomName: room?.name ?? null,

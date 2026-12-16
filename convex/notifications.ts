@@ -3,7 +3,16 @@ import { internalMutation } from "./functions";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { currentOrg } from "./lib/tenant";
-import { AccessError } from "./lib/access";
+import { AccessError, resolveViewer } from "./lib/access";
+import type { QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import {
+  canSeeWalkInContacts,
+  isWalkInClient,
+  scrubWalkInText,
+  walkInArtistsOf,
+  walkInForRecipient,
+} from "./lib/visitorContacts";
 import { sendEmail, studioReplyTo } from "./lib/email";
 import { studioEmailHtml } from "./lib/emailTemplates/layout";
 import { sendSms } from "./lib/sms";
@@ -57,11 +66,12 @@ export const recent = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { limit }) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("notifications")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(limit ?? 30);
+    return hideWalkInRecipients(ctx, orgId, rows);
   },
 });
 
@@ -118,8 +128,56 @@ export const forSession = query({
       .query("notifications")
       .withIndex("by_session", (q) => q.eq("sessionId", sessionId))
       .collect();
-    return rows
-      .filter((r) => r.orgId === orgId)
-      .sort((a, b) => b._creationTime - a._creationTime);
+    return hideWalkInRecipients(
+      ctx,
+      orgId,
+      rows
+        .filter((r) => r.orgId === orgId)
+        .sort((a, b) => b._creationTime - a._creationTime),
+    );
   },
 });
+
+/** Confirmation and reminder logs store the client's email or phone as
+ *  `recipient`, and the body can repeat it. For a caller without
+ *  visitors.read, a walk-in's recipient is blanked and their email and
+ *  phone are scrubbed from the subject and body (#221 M2). */
+async function hideWalkInRecipients(
+  ctx: QueryCtx,
+  orgId: string,
+  rows: Doc<"notifications">[],
+): Promise<Doc<"notifications">[]> {
+  if (rows.length === 0) return rows;
+  const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+  if (canSeeWalkInContacts(caps)) return rows;
+  const walkIns = await walkInArtistsOf(ctx, orgId);
+  if (walkIns.length === 0) return rows;
+  const byId = new Map(walkIns.map((a) => [a._id as string, a]));
+  return Promise.all(
+    rows.map(async (n) => {
+      let artist: Doc<"artists"> | null = null;
+      if (n.sessionId) {
+        const s = await ctx.db.get(n.sessionId);
+        const a = s?.artistId ? await ctx.db.get(s.artistId) : null;
+        if (a && isWalkInClient(a)) artist = a;
+      }
+      artist ??= walkInForRecipient(walkIns, n.recipient);
+      if (!artist) {
+        // No linked walk-in, but the text may still quote one.
+        let subject = n.subject, body = n.body, recipient = n.recipient;
+        for (const w of walkIns) {
+          subject = scrubWalkInText(subject, w);
+          body = scrubWalkInText(body, w);
+          recipient = scrubWalkInText(recipient, w);
+        }
+        return { ...n, subject, body, recipient: recipient.includes("[hidden]") ? "" : recipient };
+      }
+      return {
+        ...n,
+        recipient: "",
+        subject: scrubWalkInText(n.subject, artist),
+        body: scrubWalkInText(n.body, artist),
+      };
+    }),
+  );
+}

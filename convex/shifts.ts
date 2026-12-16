@@ -5,6 +5,9 @@ import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
 import { requireCapability, resolveViewer } from "./lib/access";
+import type { QueryCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { callerCapabilities, canSeeWalkInContacts, isWalkInClient, stripBookedContact } from "./lib/visitorContacts";
 import { notify } from "./lib/notify";
 import { closureReason } from "./lib/holidays";
 
@@ -174,7 +177,7 @@ export const mine = query({
     return {
       member: { _id: me._id, name: me.name, role: me.role },
       shifts: await Promise.all(shifts.map((s) => hydrate(ctx, s))),
-      sessions,
+      sessions: await stripWalkInBookedContacts(ctx, sessions),
     };
   },
 });
@@ -463,4 +466,19 @@ export async function ensureSessionShift(
       ? `Heads up - ${engineer.name} is already booked in that window (${conflicts.length} overlap${conflicts.length > 1 ? "s" : ""}).`
       : null,
   };
+}
+
+/** Raw session rows for the caller's own schedule, without a walk-in's
+ *  booked contact when the caller lacks visitors.read (#221 M2). */
+async function stripWalkInBookedContacts(ctx: QueryCtx, sessions: Doc<"sessions">[]): Promise<Doc<"sessions">[]> {
+  if (!sessions.some((s) => s.bookedContact)) return sessions;
+  const caps = await callerCapabilities(ctx);
+  if (canSeeWalkInContacts(caps)) return sessions;
+  return Promise.all(
+    sessions.map(async (s) => {
+      if (!s.bookedContact) return s;
+      const artist = await ctx.db.get(s.artistId);
+      return artist && isWalkInClient(artist) ? stripBookedContact(s) : s;
+    }),
+  );
 }

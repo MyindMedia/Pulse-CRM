@@ -4,6 +4,12 @@ import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v } from "convex/values";
 import { currentOrg, currentOrgWithCapability} from "./lib/tenant";
+import {
+  callerCapabilities,
+  stripArtistContacts,
+  stripBookedContact,
+  walkInContactsHidden,
+} from "./lib/visitorContacts";
 import { isReleasable } from "./lib/guardrails";
 
 const stageV = v.union(
@@ -113,11 +119,28 @@ export const get = query({
       ctx.db.query("syncOpportunities").withIndex("by_song", (q) => q.eq("songId", id)).collect(),
     ]);
 
+    // A walk-in's name stays on the song; their email and phone, and the
+    // contact a booking was made with, do not (#221 M2).
+    const caps = await callerCapabilities(ctx);
+    const hideArtist = walkInContactsHidden(artist, caps);
+    const walkInIds = hideArtist
+      ? new Set<string>()
+      : new Set(
+          (
+            await Promise.all([...new Set(sessions.map((s) => s.artistId))].map((id) => ctx.db.get(id)))
+          )
+            .filter((a) => walkInContactsHidden(a, caps))
+            .map((a) => a!._id as string),
+        );
+    const shownSessions = sessions
+      .sort((a, b) => a.startTime - b.startTime)
+      .map((s) => (hideArtist || walkInIds.has(s.artistId) ? stripBookedContact(s) : s));
+
     return {
       ...song,
-      artist,
+      artist: hideArtist && artist ? stripArtistContacts(artist) : artist,
       coverUrl: song.coverArtId ? await fileUrl(ctx, song.coverArtId) : null,
-      sessions: sessions.sort((a, b) => a.startTime - b.startTime),
+      sessions: shownSessions,
       deliverables: deliverables.sort((a, b) => b.version - a.version),
       openComments: comments.filter((c) => !c.resolved).length,
       split,
