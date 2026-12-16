@@ -4,7 +4,7 @@ import { internalMutation, mutation } from "./functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { normalizeEmail, validEmail } from "./lib/emailKey";
+import { canonicalInbox, normalizeEmail, validEmail } from "./lib/emailKey";
 import { resolveViewer } from "./lib/access";
 import { platformAgencyId } from "./lib/platformAgency";
 import {
@@ -41,6 +41,22 @@ async function leadsFor(ctx: MutationCtx, email: string) {
     .collect();
   return rows.sort((a, b) => b.createdAt - a.createdAt);
 }
+
+/** Internal - true when this address already completed a signup checkout
+ *  (its lead is "converted"). Used to give the 14-day trial and the founding
+ *  offer once per email. */
+export const _emailConverted = internalQuery({
+  args: { email: v.string() },
+  handler: async (ctx, { email }): Promise<boolean> => {
+    // Plus-aliases and Gmail dots reach the same inbox, so compare the
+    // canonical inbox. Signup leads are a small table (unconverted leads are
+    // deleted after the retention window), so one scan is cheap.
+    const inbox = canonicalInbox(email);
+    if (!inbox) return false;
+    const rows = await ctx.db.query("signupLeads").collect();
+    return rows.some((r) => r.status === "converted" && canonicalInbox(r.email) === inbox);
+  },
+});
 
 /** Internal - save (or restart) the lead for a trial start. */
 export const _start = internalMutation({
@@ -165,7 +181,9 @@ export const resume = action({
     const lead = await ctx.runQuery(internal.signupLeads._byToken, { token });
     if (!lead) return { ok: false, reason: "not_found" };
     if (lead.status === "converted") return { ok: false, reason: "converted" };
+    const repeatEmail = await ctx.runQuery(internal.signupLeads._emailConverted, { email: lead.email });
     const out = await createSignupCheckout({
+      repeatEmail,
       tier: lead.tier as TierKey,
       interval: lead.interval === "year" ? "year" : "month",
       email: lead.email,

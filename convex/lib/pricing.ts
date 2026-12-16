@@ -93,7 +93,7 @@ export const PRICING: Record<TierKey, TierPricing> = {
   growth: {
     key: "growth",
     name: "Growth",
-    tagline: "Staff, payroll and the whole floor.",
+    tagline: "Staff hours for payroll and the whole floor.",
     who: "A studio with people on the payroll, or more than two rooms at one location.",
     gets: "Everything in Core, plus the staff side and the thinking side. The staff schedule, clocking in and out, payroll, time off, the gear list, the cable map, software subscriptions, prepaid hour blocks and memberships, a profit score and your profit after costs, and the assistant.",
     salesTell: "The moment they say the word employee, or name an engineer who draws a wage, they are Growth.",
@@ -996,12 +996,12 @@ const DETAIL_COPY: Record<string, [string, string, LimitKind?]> = {
     "Pulse saves their pay rate at the moment they clock in, so a later raise cannot change old shifts. Hours are recorded without a paper timesheet.",
   ],
   "Payroll": [
-    "Pay worked out from hours and pay rates.",
-    "Pulse multiplies each person's hours by their pay rate and spreads salaries across the pay period. If you turn it on, it also queues each engineer's share of a session for you to approve. What it works out goes into your studio's costs.",
+    "Staff hours tracked for payroll.",
+    "Pulse OS records each person's clocked hours and pay rate for the pay period, so you have the totals for payroll. Pulse OS tracks staff hours for payroll. It does not pay anyone.",
   ],
   "Pay periods": [
-    "The schedule you pay people on.",
-    "Pay people once a month, or every two weeks counting from a date you pick.",
+    "How tracked hours are grouped for payroll.",
+    "Group tracked hours once a month, or every two weeks counting from a date you pick.",
   ],
   "New staff set themselves up": [
     "A guided start for a new hire.",
@@ -1581,7 +1581,7 @@ export const PULSE_APP_CAPABILITIES: Record<TierKey, readonly string[]> = {
     "The gear list",
     "The cable map",
     "Prepaid hours, the job board and the door sign-in",
-    "Engineer payouts, posting payroll, expenses and receipts",
+    "Staff hours for payroll, expenses and receipts",
   ],
   max: [
     "Release plans and song licenses",

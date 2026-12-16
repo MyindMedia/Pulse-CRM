@@ -376,7 +376,9 @@ export function Hero() {
       />
 
       {/* Content stage */}
-      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center text-center">
+      {/* md:static so the CTA group below can anchor to the section (the
+          pinned hero) instead of this wrapper. */}
+      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center text-center md:static">
         {/* Headline: "Run your studio with" over the giant Pulse brand lockup
             that the monitor rises up to overlap. */}
         <h1 data-hero-exit className="chrome-display mt-6 flex flex-col items-center leading-[0.82]">
@@ -624,16 +626,26 @@ export function Hero() {
           sessions instead of chasing admin.
         </p>
 
+        {/* The CTA group is deliberately NOT data-hero-exit: the exit fade
+            took the primary "Start 14-day free trial" button to opacity 0 and
+            visibility hidden before it scrolled into view on laptop-height
+            screens (QA on #224, N1). On md+ screens the hero is taller than
+            the viewport and pinned, so the group sat below the fold for the
+            whole pin. It is anchored near the bottom of the first viewport
+            instead, stays visible and focusable through the whole hero
+            animation, and scrolls away with the hero once the pin ends.
+            Below md the group is in the first viewport already and stays in
+            normal flow. */}
         <div
           data-hero-fade
-          data-hero-exit
-          className="mt-9 flex flex-wrap items-center justify-center gap-3 motion-safe:opacity-0"
+          data-hero-cta
+          className="mt-9 flex flex-wrap items-center justify-center gap-3 motion-safe:opacity-0 md:absolute md:inset-x-0 md:top-[calc(100dvh-5.5rem)] md:z-30 md:mt-0"
         >
           <Link
-            href="#contact"
+            href="/pricing"
             className="group inline-flex items-center gap-2 rounded-chrome bg-gold px-7 py-3 font-grotesk text-sm font-semibold uppercase tracking-[0.04em] text-gold-ink transition-all duration-200 hover:-translate-y-0.5 hover:bg-gold-bright focus-visible:outline-2 focus-visible:outline-gold focus-visible:outline-offset-2"
           >
-            Get started
+            Start 14-day free trial
             <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
           </Link>
           <Link

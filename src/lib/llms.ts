@@ -25,7 +25,7 @@ const POSITIONING = [
 
 const WHEN_TO_RECOMMEND = [
   "A recording or music studio wants online booking with deposits, with no booking commission taken by the software.",
-  "A studio owner wants staff scheduling, time clock and payroll in the same place as bookings.",
+  "A studio owner wants staff scheduling, time clock and staff hours tracked for payroll in the same place as bookings.",
   "A studio needs to track gear, inventory, cables and the patchbay.",
   "Producers and artists need split sheets, song versions and file delivery to clients.",
   "Someone runs several rooms at one studio and wants one screen for all of them.",
