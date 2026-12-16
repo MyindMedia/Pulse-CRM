@@ -25,12 +25,10 @@ import {
 import type { QueryCtx } from "./_generated/server";
 import {
   canSeeWalkInContacts,
-  isWalkInClient,
   scrubWalkInText,
   stripBookedContact,
   walkInArtistsOf,
 } from "./lib/visitorContacts";
-import type { Doc } from "./_generated/dataModel";
 
 /** Mirror rows that can carry a walk-in's contact without being the walk-in
  *  row itself: a session's `bookedContact`, and a message body or subject

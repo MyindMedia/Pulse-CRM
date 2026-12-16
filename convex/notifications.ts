@@ -152,7 +152,6 @@ async function hideWalkInRecipients(
   if (canSeeWalkInContacts(caps)) return rows;
   const walkIns = await walkInArtistsOf(ctx, orgId);
   if (walkIns.length === 0) return rows;
-  const byId = new Map(walkIns.map((a) => [a._id as string, a]));
   return Promise.all(
     rows.map(async (n) => {
       let artist: Doc<"artists"> | null = null;

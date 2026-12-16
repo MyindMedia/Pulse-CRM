@@ -42,10 +42,7 @@ describe("walk-in contacts are hidden from interns everywhere", () => {
       const roomId = await ctx.db.insert("rooms", {
         orgId: ORG, name: "Studio A", roomType: "Live room", status: "available", hourlyRateCents: 10000,
       });
-      const internMember = await ctx.db
-        .query("members")
-        .withIndex("by_org", (q) => q.eq("orgId", ORG))
-        .collect();
+      const internMember = (await ctx.db.query("members").collect()).filter((m) => m.orgId === ORG);
       const internId = internMember.find((m) => m.role === "intern")!._id;
       const wSong = await ctx.db.insert("songs", {
         orgId: ORG, title: "Zelda Demo", artistId: walkIn, kind: "single", stage: "mixing", moodTags: [], referenceTracks: [], revisionsIncluded: 3, revisionsUsed: 0,
@@ -169,7 +166,7 @@ describe("walk-in contacts are hidden from interns everywhere", () => {
       const s = (await as().query(api.songs.get, { id: wSong })) as { artist: Record<string, unknown> | null } | null;
       expect(s?.artist?.email).toBe(W_EMAIL);
       expect(s?.artist?.phone).toBe(W_PHONE);
-      expect(blob(s?.sessions ?? [])).toContain("bookedContact");
+      expect(blob((s as unknown as { sessions: unknown[] } | null)?.sessions ?? [])).toContain("bookedContact");
     }
   });
 
