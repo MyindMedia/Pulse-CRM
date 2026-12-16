@@ -46,24 +46,42 @@ function LoggedOutCtas() {
   );
 }
 
-/** Auth-aware nav CTAs. Signed-in visitors get "Go to dashboard"; everyone else
- *  (and the server render, and the first client render) sees Log in / Get
- *  started. "Log in" is a plain link to /sign-in. */
-function AuthCtas() {
-  // Server render and hydration see "signed out"; the cookie is read after.
-  const signedIn = React.useSyncExternalStore(
-    () => () => {},
-    () => hasClerkSessionHint(document.cookie),
-    () => false,
+/* No-flash signed-in nav. The server render cannot know the visitor's session
+   (marketing HTML is shared), and React only reads the cookie after
+   hydration, so a signed-in visitor briefly saw "Log in" on first paint.
+   Both CTA sets are rendered instead, and this script runs as the nav is
+   parsed, before the browser paints it: it sets data-clerk-session="in" on
+   <html> when Clerk's __client_uat hint says signed in, and CSS shows the
+   matching set. Clerk itself is still not loaded on marketing pages.
+   Keep the cookie test in step with hasClerkSessionHint(). */
+const SESSION_HINT_SCRIPT =
+  "(function(){try{var c=document.cookie,re=/(?:^|;\\s*)__client_uat(?:_[^=;]+)?=(\\d+)/g,m,s=false;while((m=re.exec(c))){if(Number(m[1])>0)s=true;}if(s)document.documentElement.setAttribute('data-clerk-session','in');else document.documentElement.removeAttribute('data-clerk-session');}catch(e){}})();";
+
+function SessionCtas() {
+  const onHome = usePathname() === "/";
+  // Keep the hint current after client-side navigation (e.g. sign-out then
+  // back to the homepage), since the inline script only runs on a full load.
+  React.useEffect(() => {
+    const root = document.documentElement;
+    if (hasClerkSessionHint(document.cookie)) root.setAttribute("data-clerk-session", "in");
+    else root.removeAttribute("data-clerk-session");
+  }, []);
+  return (
+    <>
+      <script dangerouslySetInnerHTML={{ __html: SESSION_HINT_SCRIPT }} />
+      <span className="nav-cta-out contents">
+        <Link href="/sign-in" className={ghostCls}>Log in</Link>
+        <Link href={onHome ? "#contact" : "/#contact"} className={goldCls}>Get started</Link>
+      </span>
+      <span className="nav-cta-in contents">
+        <Link href="/dashboard" className={goldCls}>Go to dashboard</Link>
+      </span>
+    </>
   );
-  if (signedIn) {
-    return <Link href="/dashboard" className={goldCls}>Go to dashboard</Link>;
-  }
-  return <LoggedOutCtas />;
 }
 
 function Ctas() {
-  return CLERK_ENABLED ? <AuthCtas /> : <LoggedOutCtas />;
+  return CLERK_ENABLED ? <SessionCtas /> : <LoggedOutCtas />;
 }
 
 export function LandingNav() {

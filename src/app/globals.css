@@ -1488,3 +1488,9 @@ html[data-theme="light"] .patch-canvas .react-flow__background {
     margin: 14mm;
   }
 }
+
+/* Marketing nav CTAs (landing-nav.tsx SessionCtas). Default: signed out.
+   The inline hint script sets data-clerk-session="in" before first paint. */
+.nav-cta-in { display: none; }
+html[data-clerk-session="in"] .nav-cta-in { display: contents; }
+html[data-clerk-session="in"] .nav-cta-out { display: none; }
