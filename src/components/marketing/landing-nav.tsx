@@ -69,11 +69,11 @@ function SessionCtas() {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: SESSION_HINT_SCRIPT }} />
-      <span className="nav-cta-out contents">
+      <span className="nav-cta-out">
         <Link href="/sign-in" className={ghostCls}>Log in</Link>
         <Link href={onHome ? "#contact" : "/#contact"} className={goldCls}>Get started</Link>
       </span>
-      <span className="nav-cta-in contents">
+      <span className="nav-cta-in">
         <Link href="/dashboard" className={goldCls}>Go to dashboard</Link>
       </span>
     </>

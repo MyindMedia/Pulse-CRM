@@ -1492,5 +1492,9 @@ html[data-theme="light"] .patch-canvas .react-flow__background {
 /* Marketing nav CTAs (landing-nav.tsx SessionCtas). Default: signed out.
    The inline hint script sets data-clerk-session="in" before first paint. */
 .nav-cta-in { display: none; }
+/* The wrappers must not add a box when shown, so the flex gap stays even.
+   (Kept apart from the rule above: merging equal declarations would drop the
+   html[...] condition from the second selector.) */
+html:not([data-clerk-session="in"]) .nav-cta-out,
 html[data-clerk-session="in"] .nav-cta-in { display: contents; }
 html[data-clerk-session="in"] .nav-cta-out { display: none; }
