@@ -4,6 +4,8 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation } from "./functions";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { resolveViewer } from "./lib/access";
+import { scrubWalkInText, walkInContactsHidden } from "./lib/visitorContacts";
 
 /* The Messages page: every client conversation in a studio, one row each,
    beside the thread and the client card. Messages themselves stay in
@@ -44,6 +46,7 @@ export const conversations = query({
   args: { view: v.optional(viewV), search: v.optional(v.string()) },
   handler: async (ctx, { view = "all", search }): Promise<Conversation[]> => {
     const orgId = await currentOrg(ctx);
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
     const rows = await ctx.db.query("clientMessages").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(SCAN);
 
     const latest = new Map<Id<"artists">, Doc<"clientMessages">>();
@@ -61,14 +64,17 @@ export const conversations = query({
     for (const [artistId, m] of latest) {
       const artist = await ctx.db.get(artistId);
       if (!artist || artist.orgId !== orgId || artist.erasedAt) continue;
+      // A walk-in's conversation stays listed, with the name, but the phone
+      // and any email or phone written in the message leave (#221 M2).
+      const hide = walkInContactsHidden(artist, caps);
       const state = states.get(artistId);
       const inAt = latestIn.get(artistId);
       const c: Conversation = {
         artistId,
         name: artist.name,
-        phone: artist.phone ?? null,
+        phone: hide ? null : (artist.phone ?? null),
         lastAt: m._creationTime,
-        lastBody: m.body,
+        lastBody: hide ? scrubWalkInText(m.body, artist) : m.body,
         lastDirection: m.direction,
         lastChannel: m.channel,
         unread: inAt !== undefined && inAt > (state?.readAt ?? 0),
@@ -115,6 +121,8 @@ export const thread = query({
     const orgId = await currentOrg(ctx);
     const artist = await ctx.db.get(artistId);
     if (!artist || artist.orgId !== orgId) return [];
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+    const hide = walkInContactsHidden(artist, caps);
     const rows = await ctx.db.query("clientMessages").withIndex("by_artist", (q) => q.eq("artistId", artistId)).collect();
     const names = new Map<string, string | null>();
     const out: ThreadMessage[] = [];
@@ -136,7 +144,7 @@ export const thread = query({
           author = { kind: "person", name: name ?? "Your studio" };
         }
       }
-      out.push({ ...m, author });
+      out.push(hide ? { ...m, subject: scrubWalkInText(m.subject, artist), body: scrubWalkInText(m.body, artist), author } : { ...m, author });
     }
     return out;
   },
@@ -149,6 +157,8 @@ export const contact = query({
     const orgId = await currentOrg(ctx);
     const artist = await ctx.db.get(artistId);
     if (!artist || artist.orgId !== orgId || artist.erasedAt) return null;
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+    const hide = walkInContactsHidden(artist, caps);
     const now = Date.now();
     const sessions = await ctx.db.query("sessions").withIndex("by_artist", (q) => q.eq("artistId", artistId)).collect();
     const next = sessions
@@ -168,8 +178,8 @@ export const contact = query({
     return {
       artistId,
       name: artist.name,
-      phone: artist.phone ?? null,
-      email: artist.email ?? null,
+      phone: hide ? null : (artist.phone ?? null),
+      email: hide ? null : (artist.email ?? null),
       status: artist.status,
       tags: artist.tags ?? [],
       sessionCount: sessions.filter((s) => s.status === "completed").length,

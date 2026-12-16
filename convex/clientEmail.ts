@@ -3,6 +3,8 @@ import { mutation, internalMutation } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { currentOrg } from "./lib/tenant";
+import { resolveViewer } from "./lib/access";
+import { scrubWalkInText, walkInContactsHidden } from "./lib/visitorContacts";
 import { requireCapability, SETUP_ACCESS } from "./lib/access";
 import { sendEmail } from "./lib/email";
 import { studioEmailHtml, readableEmailInk } from "./lib/emailTemplates/layout";
@@ -158,9 +160,12 @@ export const thread = query({
     const orgId = await currentOrg(ctx);
     const artist = await ctx.db.get(artistId);
     if (!artist || artist.orgId !== orgId) return [];
-    return (
+    const rows = (
       await ctx.db.query("clientMessages").withIndex("by_artist", (q) => q.eq("artistId", artistId)).collect()
     ).sort((a, b) => b._creationTime - a._creationTime);
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+    if (!walkInContactsHidden(artist, caps)) return rows;
+    return rows.map((m) => ({ ...m, subject: scrubWalkInText(m.subject, artist), body: scrubWalkInText(m.body, artist) }));
   },
 });
 
