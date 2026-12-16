@@ -13,6 +13,8 @@ import {
   walkInArtistsOf,
   walkInContactsHidden,
   walkInForRecipient,
+  scrubWalkInsForCaller,
+  scrubStringsDeep,
 } from "./lib/visitorContacts";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
@@ -180,7 +182,9 @@ export const listRuns = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(limit ?? 20);
-    return rows;
+    // Assistant transcripts can quote a client's email or phone (#221 M2).
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return rows.map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -191,7 +195,11 @@ export const getRun = query({
     const run = await ctx.db.get(id);
     if (!run || run.orgId !== orgId) return null;
     const messages = await ctx.db.query("agentMessages").withIndex("by_run", (q) => q.eq("runId", id)).collect();
-    return { run, messages: messages.sort((a, b) => a._creationTime - b._creationTime) };
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return {
+      run: scrubStringsDeep(run, scrub),
+      messages: messages.sort((a, b) => a._creationTime - b._creationTime).map((m) => scrubStringsDeep(m, scrub)),
+    };
   },
 });
 
@@ -199,11 +207,13 @@ export const listInsights = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentInsights")
       .withIndex("by_org_status", (q) => q.eq("orgId", orgId).eq("status", "active"))
       .order("desc")
       .take(20);
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return rows.map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -211,11 +221,13 @@ export const listApprovals = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentApprovals")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(40);
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return rows.map((r) => scrubStringsDeep(r, scrub));
   },
 });
 

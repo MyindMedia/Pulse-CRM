@@ -200,3 +200,31 @@ export async function hideWalkInDrafts(
     }),
   );
 }
+
+/** Scrub every walk-in's email and phone out of free text, for a caller
+ *  without visitors.read. Returns the text unchanged otherwise. */
+export async function scrubWalkInsForCaller(
+  ctx: QueryCtx,
+  orgId: string,
+): Promise<(text: string) => string> {
+  const caps = await callerCapabilities(ctx);
+  if (canSeeWalkInContacts(caps)) return (s) => s;
+  const walkIns = await walkInArtistsOf(ctx, orgId);
+  return (s) => {
+    let out = s;
+    for (const w of walkIns) out = scrubWalkInText(out, w);
+    return out;
+  };
+}
+
+/** Deep copy of a JSON-like value with every string scrubbed. */
+export function scrubStringsDeep<T>(value: T, scrub: (s: string) => string): T {
+  if (typeof value === "string") return scrub(value) as T;
+  if (Array.isArray(value)) return value.map((v) => scrubStringsDeep(v, scrub)) as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = scrubStringsDeep(v, scrub);
+    return out as T;
+  }
+  return value;
+}
