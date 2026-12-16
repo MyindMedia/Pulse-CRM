@@ -1,3 +1,7 @@
+import type { QueryCtx, MutationCtx } from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
+import { resolveViewer } from "./access";
+
 /* Walk-in visitor contacts on the Clients roster.
  *
  * Check-in upserts a guest into `artists` with source "visitor_qr"
@@ -113,4 +117,42 @@ export function stripBookedContact<T extends object>(session: T): T {
   const out: Record<string, unknown> = { ...(session as Record<string, unknown>) };
   delete out.bookedContact;
   return out as T;
+}
+
+/** The caller's capabilities, for a read that strips walk-in contacts. */
+export async function callerCapabilities(ctx: QueryCtx | MutationCtx): Promise<ReadonlySet<string>> {
+  const viewer = await resolveViewer(ctx);
+  return viewer.capabilities as ReadonlySet<string>;
+}
+
+/** Like callerCapabilities, for a public query (the booking checkout page)
+ *  that an unauthenticated visitor may call. Null means "no studio viewer":
+ *  that caller is not a studio intern, so the page behaves as before. */
+export async function callerCapabilitiesOrNull(ctx: QueryCtx): Promise<ReadonlySet<string> | null> {
+  try {
+    const viewer = await resolveViewer(ctx);
+    return viewer.capabilities as ReadonlySet<string>;
+  } catch {
+    return null;
+  }
+}
+
+/** Walk-in artists of one studio, for matching stored recipients and drafts. */
+export async function walkInArtistsOf(ctx: QueryCtx, orgId: string): Promise<Doc<"artists">[]> {
+  const rows = await ctx.db.query("artists").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+  return rows.filter((a) => isWalkInClient(a));
+}
+
+/** The walk-in whose email or phone equals `recipient` (a notification's
+ *  stored recipient), if any. */
+export function walkInForRecipient(walkIns: Doc<"artists">[], recipient: string | null | undefined): Doc<"artists"> | null {
+  const r = recipient?.trim().toLowerCase();
+  if (!r) return null;
+  const digits = r.replace(/\D/g, "");
+  for (const a of walkIns) {
+    if (a.email && a.email.trim().toLowerCase() === r) return a;
+    const pd = a.phone?.replace(/\D/g, "") ?? "";
+    if (digits.length >= 7 && pd.length >= 7 && (pd === digits || pd.slice(-10) === digits.slice(-10))) return a;
+  }
+  return null;
 }
