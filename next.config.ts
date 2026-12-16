@@ -12,7 +12,14 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/gear/:path*", destination: `${R2_PUBLIC_URL}/gear/:path*`, permanent: false },
-      { source: "/rooms/:path*", destination: `${R2_PUBLIC_URL}/rooms/:path*`, permanent: false },
+      // The resized demo room photos (QA-05) are shipped in public/rooms as
+      // <name>-800/-1600 .avif/.webp and must be served locally, not sent to R2.
+      // Everything else under /rooms/ (originals, uploads) still redirects.
+      {
+        source: "/rooms/:path((?!.*-(?:800|1600)\\.(?:avif|webp)$).*)",
+        destination: `${R2_PUBLIC_URL}/rooms/:path*`,
+        permanent: false,
+      },
     ];
   },
 };
