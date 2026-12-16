@@ -42,6 +42,20 @@ async function leadsFor(ctx: MutationCtx, email: string) {
   return rows.sort((a, b) => b.createdAt - a.createdAt);
 }
 
+/** Internal - true when this address already completed a signup checkout
+ *  (its lead is "converted"). Used to give the 14-day trial and the founding
+ *  offer once per email. */
+export const _emailConverted = internalQuery({
+  args: { email: v.string() },
+  handler: async (ctx, { email }): Promise<boolean> => {
+    const rows = await ctx.db
+      .query("signupLeads")
+      .withIndex("by_email", (q) => q.eq("email", normalizeEmail(email)))
+      .collect();
+    return rows.some((r) => r.status === "converted");
+  },
+});
+
 /** Internal - save (or restart) the lead for a trial start. */
 export const _start = internalMutation({
   args: {
@@ -165,7 +179,9 @@ export const resume = action({
     const lead = await ctx.runQuery(internal.signupLeads._byToken, { token });
     if (!lead) return { ok: false, reason: "not_found" };
     if (lead.status === "converted") return { ok: false, reason: "converted" };
+    const repeatEmail = await ctx.runQuery(internal.signupLeads._emailConverted, { email: lead.email });
     const out = await createSignupCheckout({
+      repeatEmail,
       tier: lead.tier as TierKey,
       interval: lead.interval === "year" ? "year" : "month",
       email: lead.email,

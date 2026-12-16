@@ -55,9 +55,9 @@ describe("founding offer copy stacks with the trial", () => {
 describe("hero primary button", () => {
   it("says Start 14-day free trial and links to /pricing", () => {
     const hero = read("src/components/marketing/hero.tsx");
-    const i = hero.indexOf("Start 14-day free trial");
+    const i = hero.lastIndexOf("Start 14-day free trial");
     expect(i).toBeGreaterThan(0);
-    expect(hero.slice(Math.max(0, i - 600), i)).toContain('href="/pricing"');
+    expect(hero.slice(Math.max(0, i - 400), i)).toContain('href="/pricing"');
     expect(hero).not.toMatch(/>\s*Get started\s*</);
   });
 });
@@ -78,7 +78,11 @@ describe("payroll copy is hours only", () => {
       "src/components/marketing/structured-data.ts",
       "src/lib/llms.ts",
     ]) {
-      expect(read(f), f).not.toMatch(/engineer payouts/i);
+      // #223 keeps a lookup table whose KEYS are the old pricing strings and
+      // whose values are the hours-only wording it prints. A key is never
+      // shown, so only the text outside those keys is checked.
+      const text = read(f).replace(/"[^"\n]*":\s*"/g, '"_: "');
+      expect(text, f).not.toMatch(/engineer payouts/i);
     }
   });
 });
@@ -98,5 +102,29 @@ describe("self-serve signup", () => {
     expect(isSignupAlias("/signup/")).toBe(true);
     expect(isSignupAlias("/sign-up")).toBe(false);
     expect(isSignupAlias("/signups")).toBe(false);
+  });
+});
+
+describe("hero primary button stays visible through the hero animation", () => {
+  const hero = () => read("src/components/marketing/hero.tsx");
+  const ctaGroup = () => {
+    const src = hero();
+    const at = src.indexOf("data-hero-cta");
+    expect(at).toBeGreaterThan(-1);
+    return src.slice(src.lastIndexOf("<div", at), src.indexOf(">", src.indexOf("className", at)));
+  };
+
+  it("the CTA group is not part of the scroll exit fade", () => {
+    expect(ctaGroup()).not.toContain("data-hero-exit");
+    // The headline and the supporting copy still exit.
+    expect(hero().match(/data-hero-exit/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("on md+ screens the CTA group is anchored inside the first viewport of the pinned hero", () => {
+    const group = ctaGroup();
+    expect(group).toContain("md:absolute");
+    expect(group).toContain("md:top-[calc(100dvh-5.5rem)]");
+    // Anchored to the section, not the content wrapper.
+    expect(hero()).toContain("text-center md:static");
   });
 });

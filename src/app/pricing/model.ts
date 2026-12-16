@@ -154,7 +154,8 @@ export function appTiers(): AppTier[] {
 
 /** The one offer sentence, used wherever pricing copy describes the
  *  founding offer. The trial and the discount stack (owner, 2026-12-16). */
-export const OFFER_PHRASE = `${PLATFORM_TRIAL_DAYS}-day free trial, then ${EARLY_ADOPTER_DISCOUNT_PCT}% off your first ${EARLY_ADOPTER_MONTHS} months`;
+import { OFFER_PHRASE } from "@/components/marketing/pricing-tiers";
+export { OFFER_PHRASE };
 
 export type Faq = { q: string; a: string };
 

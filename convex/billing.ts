@@ -5,7 +5,7 @@ import { v } from "convex/values";
 import { stripeClient, priceIdForTier, hasPriceId, tierForPriceId } from "./lib/stripe";
 import { TIERS, PLATFORM_TRIAL_DAYS } from "./lib/pricing";
 import {
-  FOUNDING_COUPON_ENV, buildSubscriptionCheckoutParams, foundingDiscounts, isBetaPlan, trialSpec,
+  FOUNDING_COUPON_ENV, buildSubscriptionCheckoutParams, resolveFoundingDiscounts, isBetaPlan, trialSpec,
   type CheckoutDiscount,
 } from "./lib/trialCheckout";
 import { assertNoLiveSubscription } from "./agencyBilling";
@@ -38,12 +38,13 @@ const SELF_SERVE_TIERS = new Set<string>(["core", "growth", "max"]);
    discount, and logs a warning so the missing setting is visible.
 
    Both checkout paths go through here. */
-function foundingOfferDiscounts(
+async function foundingOfferDiscounts(
+  stripe: ReturnType<typeof stripeClient>,
   tier: TierKey,
   interval: "month" | "year",
-): CheckoutDiscount[] | undefined {
+): Promise<CheckoutDiscount[] | undefined> {
   if (!earlyAdopterApplies(tier, interval)) return undefined;
-  const discounts = foundingDiscounts(process.env[FOUNDING_COUPON_ENV]);
+  const discounts = await resolveFoundingDiscounts(stripe, process.env[FOUNDING_COUPON_ENV]);
   if (!discounts) {
     console.warn(
       `${FOUNDING_COUPON_ENV} is not set: opening checkout with the trial but without the founding offer discount.`,
@@ -95,7 +96,7 @@ export const beginBetaConversionCheckout = action({
     const stripe = stripeClient();
     await assertNoLiveSubscription(stripe, org.billingSubscriptionId);
     const priceId = priceIdForTier(tier as TierKey, interval);
-    const discounts = foundingOfferDiscounts(tier as TierKey, interval);
+    const discounts = await foundingOfferDiscounts(stripe, tier as TierKey, interval);
 
     let customer = org.billingCustomerId;
     if (!customer) {
@@ -196,13 +197,18 @@ export async function createSignupCheckout(args: {
   email?: string;
   studioName?: string;
   leadId?: string;
+  /** The email already completed a signup checkout: no trial, no founding offer. */
+  repeatEmail?: boolean;
 }): Promise<{ checkoutUrl: string | null; earlyAdopter: boolean; sessionId: string }> {
   const { tier, interval } = args;
   if (!SELF_SERVE_TIERS.has(tier)) throw new Error("That tier is not self-serve.");
   const stripe = stripeClient();
   const priceId = priceIdForTier(tier, interval);
   // The landing page sells the launch offer, so the till has to honour it.
-  const discounts = foundingOfferDiscounts(tier, interval);
+  // One trial and one founding offer per email: an address whose earlier
+  // signup checkout completed starts paying right away, at the regular price.
+  const repeat = Boolean(args.repeatEmail);
+  const discounts = repeat ? undefined : await foundingOfferDiscounts(stripe, tier, interval);
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const meta: Record<string, string> = {
     kind: "platform_signup",
@@ -224,7 +230,9 @@ export async function createSignupCheckout(args: {
           ...(studioName ? { text: { default_value: studioName.slice(0, 255) } } : {}),
         },
       ],
-      trial: trialSpec({ trialDays: PLATFORM_TRIAL_DAYS, now: Date.now() }),
+      trial: repeat
+        ? { kind: "none" as const }
+        : trialSpec({ trialDays: PLATFORM_TRIAL_DAYS, now: Date.now() }),
       metadata: meta,
       successUrl: `${baseUrl}/welcome/activate?session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${baseUrl}/pricing`,
@@ -263,12 +271,16 @@ export const beginPublicCheckout = action({
         country: args.country,
       });
     }
+    const repeatEmail = lead
+      ? await ctx.runQuery(internal.signupLeads._emailConverted, { email: lead.email })
+      : false;
     const out = await createSignupCheckout({
       tier,
       interval,
       email: lead?.email,
       studioName: lead?.studioName,
       leadId: lead?.leadId,
+      repeatEmail,
     });
     if (lead) {
       await ctx.runMutation(internal.signupLeads._setSession, {
