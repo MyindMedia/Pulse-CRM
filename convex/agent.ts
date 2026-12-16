@@ -6,6 +6,14 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrg, currentActor } from "./lib/tenant";
 import { requireCapability } from "./lib/access";
+import {
+  callerCapabilities,
+  canSeeWalkInContacts,
+  scrubWalkInText,
+  walkInArtistsOf,
+  walkInContactsHidden,
+  walkInForRecipient,
+} from "./lib/visitorContacts";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
 import { autoSendDecision, AUTO_REMINDER_KINDS } from "./lib/agentAutoSend";
@@ -915,13 +923,26 @@ export const mergedDraftEmail = query({
     const c = await resolveDraftSend(ctx, orgId, a);
     if (!c) return null;
     const values = { firstName: c.firstName, roomName: c.roomName };
-    const body = applyMergeTokens(c.body, values);
-    const subject = applyMergeTokens(c.subject, values);
+    let body = applyMergeTokens(c.body, values);
+    let subject = applyMergeTokens(c.subject, values);
+    let to = c.to;
+    // A walk-in's address is not shown to a caller without visitors.read,
+    // and neither is an email or phone quoted in the draft (#221 M2).
+    const caps = await callerCapabilities(ctx);
+    if (!canSeeWalkInContacts(caps)) {
+      const walkIns = await walkInArtistsOf(ctx, orgId);
+      const artist = c.artistId ? await ctx.db.get(c.artistId) : null;
+      if (walkInContactsHidden(artist, caps) || walkInForRecipient(walkIns, to) !== null) to = null;
+      for (const w of walkIns) {
+        body = scrubWalkInText(body, w);
+        subject = scrubWalkInText(subject, w);
+      }
+    }
     return {
-      to: c.to,
+      to,
       subject,
       body,
-      canSend: Boolean(c.artistId && c.to) && !hasUnmergedTokens(body) && !hasUnmergedTokens(subject),
+      canSend: Boolean(c.artistId && to) && !hasUnmergedTokens(body) && !hasUnmergedTokens(subject),
     };
   },
 });

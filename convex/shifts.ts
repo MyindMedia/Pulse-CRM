@@ -5,8 +5,6 @@ import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
 import { requireCapability, resolveViewer } from "./lib/access";
-import type { QueryCtx } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
 import { callerCapabilities, canSeeWalkInContacts, isWalkInClient, stripBookedContact } from "./lib/visitorContacts";
 import { notify } from "./lib/notify";
 import { closureReason } from "./lib/holidays";

@@ -15,6 +15,13 @@ import { invoicePayUrl } from "./lib/links";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { currentOrg, currentActor } from "./lib/tenant";
+import { resolveViewer } from "./lib/access";
+import {
+  canSeeWalkInContacts,
+  scrubWalkInText,
+  walkInArtistsOf,
+  walkInForRecipient,
+} from "./lib/visitorContacts";
 import { requireCapability } from "./lib/access";
 import { sendEmail, studioReplyTo } from "./lib/email";
 import { studioEmailHtml } from "./lib/emailTemplates/layout";
@@ -60,10 +67,33 @@ export const list = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(500)).filter((r) => seesMoney || !isAccountingType(r.type));
-    return rows
+    const shown = rows
       .filter((r) => r.status === "proposed" || (r.status === "snoozed" && (r.snoozeUntil ?? 0) <= now))
       .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || b.createdAt - a.createdAt)
       .slice(0, limit ?? 30);
+    // Proposed emails carry the recipient (`to`) and may quote it. A caller
+    // without visitors.read does not get a walk-in's email or phone (#221 M2).
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+    if (canSeeWalkInContacts(caps)) return shown;
+    const walkIns = await walkInArtistsOf(ctx, orgId);
+    if (walkIns.length === 0) return shown;
+    const ids = new Set(walkIns.map((a) => a._id as string));
+    return shown.map((r) => {
+      let title = r.title;
+      for (const w of walkIns) title = scrubWalkInText(title, w);
+      const payload = r.payload;
+      if (payload.kind !== "email") return title === r.title ? r : { ...r, title };
+      const linked = r.entityType === "artist" && !!r.entityId && ids.has(r.entityId);
+      const toWalkIn = linked || walkInForRecipient(walkIns, payload.to) !== null;
+      let subject = payload.subject, body = payload.body;
+      for (const w of walkIns) {
+        subject = scrubWalkInText(subject, w);
+        body = scrubWalkInText(body, w);
+      }
+      const next = { ...payload, subject, body };
+      if (toWalkIn) delete next.to;
+      return { ...r, title, payload: next };
+    });
   },
 });
 

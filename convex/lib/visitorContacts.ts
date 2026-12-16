@@ -156,3 +156,47 @@ export function walkInForRecipient(walkIns: Doc<"artists">[], recipient: string 
   }
   return null;
 }
+
+/** AI artifacts carry an email draft whose `to` is the client's address, and
+ *  the body can quote the client's email or phone. For a caller without
+ *  visitors.read, drop `to` when the draft is for a walk-in and scrub every
+ *  walk-in's email and phone from the draft and the artifact body (#221 M2). */
+export async function hideWalkInDrafts(
+  ctx: QueryCtx,
+  orgId: string,
+  rows: Doc<"aiArtifacts">[],
+): Promise<Doc<"aiArtifacts">[]> {
+  if (rows.length === 0) return rows;
+  const caps = await callerCapabilities(ctx);
+  if (canSeeWalkInContacts(caps)) return rows;
+  const walkIns = await walkInArtistsOf(ctx, orgId);
+  if (walkIns.length === 0) return rows;
+  const ids = new Set(walkIns.map((a) => a._id as string));
+  return Promise.all(
+    rows.map(async (a) => {
+      let linkedWalkIn = false;
+      if (a.sessionId) {
+        const s = await ctx.db.get(a.sessionId);
+        if (s?.artistId && ids.has(s.artistId as string)) linkedWalkIn = true;
+      }
+      const out: Record<string, unknown> = { ...a };
+      if (typeof out.body === "string") {
+        let body = out.body;
+        for (const w of walkIns) body = scrubWalkInText(body, w);
+        out.body = body;
+      }
+      if (a.emailDraft) {
+        const draft = { ...a.emailDraft };
+        const toWalkIn = linkedWalkIn || walkInForRecipient(walkIns, draft.to) !== null;
+        if (toWalkIn) delete draft.to;
+        for (const w of walkIns) {
+          draft.subject = scrubWalkInText(draft.subject, w);
+          draft.body = scrubWalkInText(draft.body, w);
+          if (draft.to) draft.to = scrubWalkInText(draft.to, w);
+        }
+        out.emailDraft = draft;
+      }
+      return out as Doc<"aiArtifacts">;
+    }),
+  );
+}
