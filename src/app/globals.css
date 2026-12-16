@@ -1004,6 +1004,15 @@ html[data-theme="light"] .theme-dark-island .chrome-fill {
 /* The dark top bars keep their gold-on-dark ghost buttons + light hairlines. */
 html[data-theme="light"] .theme-dark-island { background-color: var(--color-coal); }
 
+/* Homepage pricing teaser sits on bg-bone, a bright band in the dark theme
+   (#f6f6f5) that flips to near-black (#16140e) in the light theme. "No
+   contract" is large text, so it needs 3:1. The dark-theme gold-deep
+   (#c98a00) is 2.73:1 on #f6f6f5; the light-theme gold-deep (#a9760a) is
+   3.68:1 there and 4.63:1 on #16140e, so each theme uses the gold that
+   reads on its own band. Tokens only. */
+.pricing-accent { color: #a9760a; }
+html[data-theme="light"] .pricing-accent { color: var(--color-gold-deep); }
+
 /* Light island: a subtree pinned to the LIGHT palette in BOTH themes - for
    "bright band" sections (e.g. Features) that should read white-on-light
    whether the site is in dark or light mode. */
