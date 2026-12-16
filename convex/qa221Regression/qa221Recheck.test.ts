@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- QA regression scripts kept as QA wrote them. */
 // QA ONLY (PR #221 re-check 4e072c7) - NOT COMMITTED.
 import { describe, it, expect } from "vitest";
 import { convexTest } from "convex-test";

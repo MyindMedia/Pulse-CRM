@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- QA regression scripts kept as QA wrote them. */
 // QA ONLY (PR #221 verification) - NOT COMMITTED. Calls every public query as owner and intern with auto-filled args, scans payloads for walk-in contact tokens.
 import { describe, it, expect } from "vitest";
 import { anyApi } from "convex/server";

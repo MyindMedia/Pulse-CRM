@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- QA regression scripts kept as QA wrote them. */
 // QA ONLY - NOT COMMITTED
 import { it, expect } from "vitest";
 import { api } from "../_generated/api";

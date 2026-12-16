@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- QA regression scripts kept as QA wrote them. */
 // QA ONLY - NOT COMMITTED. Phone/email format matrix for scrubWalkInText.
 import { it, expect } from "vitest";
 import { scrubWalkInText } from "../lib/visitorContacts";

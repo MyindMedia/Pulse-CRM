@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- QA regression scripts kept as QA wrote them. */
 // QA ONLY - NOT COMMITTED. Targeted calls of queries the generic audit could not fill, plus mutations that return data.
 import { it, expect } from "vitest";
 import { api, internal } from "../_generated/api";

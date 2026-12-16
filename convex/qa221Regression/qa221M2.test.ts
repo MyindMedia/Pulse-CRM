@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- QA regression scripts kept as QA wrote them. */
 // QA ONLY (PR #221 re-check 7dc1d7f) - NOT COMMITTED.
 import { it, expect } from "vitest";
 import { api } from "../_generated/api";
