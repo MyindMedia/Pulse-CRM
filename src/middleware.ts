@@ -192,6 +192,11 @@ function expireStaleClientCookie(req: NextRequest, res: Awaited<ReturnType<typeo
 }
 
 /** The UI lab is a staging tool; production answers it with a real 404. */
+/** True for the no-hyphen alias of /sign-up. */
+export function isSignupAlias(pathname: string): boolean {
+  return pathname === "/signup" || pathname === "/signup/";
+}
+
 export function isProductionUiLab(pathname: string, staging: boolean): boolean {
   return !staging && (pathname === "/ui-lab" || pathname.startsWith("/ui-lab/"));
 }
@@ -208,6 +213,13 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
       status: 404,
       headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" },
     });
+  }
+  // /signup (no hyphen) is a common guess for /sign-up (QA-19). Send it to
+  // the real page, query string kept, before Clerk can treat it as private.
+  if (isSignupAlias(req.nextUrl.pathname)) {
+    const target = new URL("/sign-up", req.url);
+    target.search = req.nextUrl.search;
+    return expireStaleClientCookie(req, NextResponse.redirect(target, 308));
   }
   // Public product-demo redirect must run before Clerk protects app routes.
   if (req.nextUrl.pathname === "/demo") {

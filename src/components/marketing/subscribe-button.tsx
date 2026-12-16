@@ -6,7 +6,8 @@ import { useAction } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/errors";
-import type { BillingInterval, TierKey } from "@convex/lib/plans";
+import { EARLY_ADOPTER_MONTHS, EARLY_ADOPTER_DISCOUNT_PCT, type BillingInterval, type TierKey } from "@convex/lib/plans";
+import { PLATFORM_TRIAL_DAYS } from "@convex/lib/pricing";
 import { needsOptIn } from "@convex/lib/signupLeads";
 import { cn } from "@/lib/utils";
 import {
@@ -99,7 +100,7 @@ export function SubscribeButton({
             <DialogHeader>
               <DialogTitle>Start your free trial</DialogTitle>
               <DialogDescription>
-                Card required at the next step. Cancel within the trial and you pay nothing.
+                {`Card required at the next step. Founding offer on monthly plans: ${PLATFORM_TRIAL_DAYS}-day free trial, then ${EARLY_ADOPTER_DISCOUNT_PCT}% off your first ${EARLY_ADOPTER_MONTHS} months. Cancel within the trial and you pay nothing.`}
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="space-y-4">

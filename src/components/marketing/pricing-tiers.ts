@@ -29,7 +29,7 @@ const HIGHLIGHTS: Record<TierKey, string[]> = {
   ],
   growth: [
     "Everything in Core",
-    "Staff scheduling, time clock and payroll",
+    "Staff scheduling, time clock and staff hours for payroll",
     "Gear list, cable map and software subscriptions",
     "Packages, memberships and expenses",
     "The assistant",

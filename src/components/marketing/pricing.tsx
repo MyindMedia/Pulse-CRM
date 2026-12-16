@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowRight } from "@untitledui/icons";
 import { PRICING, TIERS, formatUsd } from "@convex/lib/pricing";
+import { EARLY_ADOPTER_OPEN } from "@convex/lib/plans";
+import { OFFER_PHRASE } from "@/app/pricing/model";
 import { cn } from "@/lib/utils";
 import { Reveal } from "./reveal";
 import { GhostWord } from "./ghost-word";
@@ -23,6 +25,11 @@ export function Pricing() {
             Month to month, no per-seat fees, and card payments go to your own Stripe with no
             booking commission.
           </p>
+          {EARLY_ADOPTER_OPEN && (
+            <p className="font-grotesk mt-3 text-[15px] font-semibold text-gold-deep" data-founding-offer>
+              Founding offer: {OFFER_PHRASE}.
+            </p>
+          )}
         </Reveal>
 
         <ul className="mt-12 grid gap-5 md:grid-cols-3">

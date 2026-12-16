@@ -19,7 +19,7 @@ export const SITE_KEYWORDS = [
   "studio operating system",
   "studio scheduling",
   "session booking",
-  "studio staff scheduling and payroll",
+  "studio staff scheduling and time clock",
   "studio gear and patchbay management",
   "split sheets",
   "white-label studio software",
@@ -27,7 +27,7 @@ export const SITE_KEYWORDS = [
 ];
 
 export const SOFTWARE_DESCRIPTION =
-  "Pulse OS is the studio operating system for recording and music studios: online booking with deposits to your own Stripe account, staff scheduling and payroll, gear and cable maps, song splits, and release plans.";
+  "Pulse OS is the studio operating system for recording and music studios: online booking with deposits to your own Stripe account, staff scheduling with hours tracked for payroll, gear and cable maps, song splits, and release plans.";
 
 /** schema.org SoftwareApplication for the web product, one Offer per tier,
  *  monthly, in USD. */

@@ -104,7 +104,7 @@ export function planCards(): PlanCard[] {
         monthsFree: ANNUAL_MONTHS_FREE,
       },
       launchOffer: earlyAdopterApplies(t, "month")
-        ? `Launch offer: ${formatUsd(earlyAdopterPriceCents(t))} a month for your first ${EARLY_ADOPTER_MONTHS} months on monthly billing.`
+        ? `Founding offer: ${OFFER_PHRASE}. ${formatUsd(earlyAdopterPriceCents(t))} a month for your first ${EARLY_ADOPTER_MONTHS} months on monthly billing, then ${formatUsd(p.monthlyCents)} a month.`
         : null,
       unlimitedStudios: p.unlimitedStudios,
       highlight: p.highlight,
@@ -152,6 +152,10 @@ export function appTiers(): AppTier[] {
   }));
 }
 
+/** The one offer sentence, used wherever pricing copy describes the
+ *  founding offer. The trial and the discount stack (owner, 2026-12-16). */
+export const OFFER_PHRASE = `${PLATFORM_TRIAL_DAYS}-day free trial, then ${EARLY_ADOPTER_DISCOUNT_PCT}% off your first ${EARLY_ADOPTER_MONTHS} months`;
+
 export type Faq = { q: string; a: string };
 
 export function faqs(): Faq[] {
@@ -192,8 +196,8 @@ export function faqs(): Faq[] {
   ];
   if (TIERS.some((t) => earlyAdopterApplies(t, "month"))) {
     out.push({
-      q: "Is there a launch offer?",
-      a: `Yes. Monthly plans are ${EARLY_ADOPTER_DISCOUNT_PCT}% off for your first ${EARLY_ADOPTER_MONTHS} months, then the regular monthly price. Yearly billing already includes ${ANNUAL_MONTHS_FREE} months free, so the launch offer applies to monthly billing only.`,
+      q: "Is there a founding offer?",
+      a: `Yes. The founding offer stacks with the trial: ${OFFER_PHRASE}, then the regular monthly price. A card is required to start the trial. Yearly billing already includes ${ANNUAL_MONTHS_FREE} months free, so the founding offer applies to monthly billing only.`,
     });
   }
   if (R2_PER_ORG_LIVE) {
@@ -206,7 +210,10 @@ export function faqs(): Faq[] {
 export function trialAnswer(): string {
   const rule = `${TRIAL_TERMS.cardRequired} ${TRIAL_TERMS.autoRenew} ${TRIAL_TERMS.cancel}`;
   if (PLATFORM_TRIAL_DAYS > 0) {
-    return `Yes, ${PLATFORM_TRIAL_DAYS} days on every plan. ${rule} The beta is the only exception: free for ${BETA_TERM_DAYS} days with no card, and payment is required after.`;
+    const offer = TIERS.some((x) => earlyAdopterApplies(x, "month"))
+      ? ` After the trial, the founding offer applies on monthly plans: ${EARLY_ADOPTER_DISCOUNT_PCT}% off your first ${EARLY_ADOPTER_MONTHS} months, then the regular monthly price.`
+      : "";
+    return `Yes, ${PLATFORM_TRIAL_DAYS} days on every plan. ${rule}${offer}`;
   }
   return `Plans bill from the day you subscribe, so there is nothing to convert. Wherever a trial is offered, the same rule holds: ${rule} The beta is the only exception: free for ${BETA_TERM_DAYS} days with no card, and payment is required after.`;
 }
