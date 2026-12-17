@@ -9,6 +9,7 @@ export function RoomPhoto({
   sizes,
   loading,
   fetchPriority,
+  onError,
 }: {
   src: string;
   alt: string;
@@ -16,12 +17,13 @@ export function RoomPhoto({
   sizes?: string;
   loading?: "lazy" | "eager";
   fetchPriority?: "high" | "low" | "auto";
+  onError?: React.ReactEventHandler<HTMLImageElement>;
 }) {
   const p = roomPhotoSources(src);
   if (!p.avifSrcSet) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={p.src} alt={alt} className={className} loading={loading} fetchPriority={fetchPriority} decoding="async" />
+      <img src={p.src} alt={alt} className={className} loading={loading} fetchPriority={fetchPriority} decoding="async" onError={onError} />
     );
   }
   return (
@@ -39,6 +41,7 @@ export function RoomPhoto({
         loading={loading}
         fetchPriority={fetchPriority}
         decoding="async"
+        onError={onError}
       />
     </picture>
   );
