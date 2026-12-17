@@ -49,7 +49,7 @@ export function Pricing() {
                     <span className="font-meta text-xs text-slate">{t.cadence}</span>
                   </p>
                   {t.stepUp && (
-                    <p className="font-grotesk mt-2 text-sm text-slate">{t.stepUp}</p>
+                    <p className="font-grotesk mt-2 text-sm text-[#5a5a5a]">{t.stepUp}</p>
                   )}
                   {t.unlimitedStudios && (
                     <p className="font-grotesk mt-2 text-sm font-medium text-gold-deep">
