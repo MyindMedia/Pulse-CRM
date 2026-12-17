@@ -93,7 +93,6 @@ function digitsBody(digits: string): string {
 function phonePatternSource(body: string, lead: string): string {
   return "(?<![\\p{L}\\p{N}])" + lead + digitsBody(body) + "\\)?" + "(?![\\p{L}\\p{N}])";
 }
-const PHONE_LEAD = "(?:(?<![A-Za-z\\d])\\+?1" + PHONE_SEP + ")?\\(?";
 
 /** Patterns that match a phone number however its digits are grouped:
  *  5550177, 555-0177, 555 0177, 555.0177, (555) 0177, 555/0177, and for a

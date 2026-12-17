@@ -141,8 +141,7 @@ describe("phone boundaries and shared contacts", () => {
     const owner = (await f.owner.query(api.artists.list, {} as never)) as { _id: string; phone?: string }[];
     expect(owner.find((a) => a._id === hana)?.phone).toBe("555-0142");
     const snap = await intern.query(api.sync.snapshot, { table: "artists", cursor: null, limit: 500 } as never);
-    const docs = ((snap as { docs?: { _id: string; phone?: string }[]; page?: { _id: string; phone?: string }[] }).docs ??
-      (snap as { page?: { _id: string; phone?: string }[] }).page ?? []) as { _id: string; phone?: string; source?: string }[];
+    const docs = ((snap as unknown as { docs?: { _id: string; phone?: string; source?: string }[] }).docs ?? []);
     const h = docs.find((d) => d._id === hana);
     if (h) expect(h.phone).toBe("555-0142");
     for (const d of docs) if (d.source === "visitor_qr") expect(d.phone).toBeUndefined();
