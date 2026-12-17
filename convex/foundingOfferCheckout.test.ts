@@ -17,6 +17,7 @@ const calls: {
   promoLookups: Record<string, unknown>[];
   rejectDiscount: boolean;
   otherError: boolean;
+  discountWordError: boolean;
 } = {
   checkout: [],
   couponsCreated: 0,
@@ -24,6 +25,7 @@ const calls: {
   promoLookups: [],
   rejectDiscount: false,
   otherError: false,
+  discountWordError: false,
 };
 
 // Coupons that exist in the mocked Stripe account, and active promotion codes by code.
@@ -62,6 +64,12 @@ vi.mock("./lib/stripe", async (orig) => {
         sessions: {
           create: async (params: Record<string, unknown>) => {
             calls.checkout.push(params);
+            if (calls.discountWordError) {
+              throw Object.assign(new Error("Upstream discount service unavailable"), {
+                type: "StripeAPIError",
+                code: "api_error",
+              });
+            }
             if (calls.otherError) {
               throw Object.assign(new Error("Invalid API Key provided"), { statusCode: 401 });
             }
@@ -94,6 +102,7 @@ beforeEach(() => {
   calls.promoLookups.length = 0;
   calls.rejectDiscount = false;
   calls.otherError = false;
+  calls.discountWordError = false;
   clearFoundingDiscountCache();
   for (const tier of ["CORE", "GROWTH", "MAX"])
     for (const i of ["MONTHLY", "ANNUAL"]) vi.stubEnv(`STRIPE_PRICE_${tier}_${i}`, `price_${tier}_${i}`);
@@ -297,11 +306,30 @@ describe("Stripe rejects the founding discount at checkout", () => {
 
   it("recognises coupon and promotion code errors", async () => {
     const { isDiscountError } = await import("./lib/trialCheckout");
-    expect(isDiscountError({ message: "No such coupon: 'abc'" })).toBe(true);
-    expect(isDiscountError({ message: "This promotion code is inactive" })).toBe(true);
-    expect(isDiscountError({ message: "Bad request", param: "discounts[0][promotion_code]" })).toBe(true);
+    // Stripe's structured fields decide it.
+    expect(isDiscountError({ message: "No such coupon: 'abc'", code: "resource_missing", param: "discounts[0][coupon]" })).toBe(true);
+    expect(isDiscountError({ message: "No such promotion code", code: "resource_missing", param: "discounts[0][promotion_code]" })).toBe(true);
+    expect(isDiscountError({ message: "Bad request", param: "discounts" })).toBe(true);
+    expect(isDiscountError({ message: "Coupon expired", code: "coupon_expired" })).toBe(true);
+    expect(isDiscountError({ message: "wrapped", raw: { code: "resource_missing", param: "promotion_code" } })).toBe(true);
     expect(isDiscountError({ message: "Invalid API Key provided" })).toBe(false);
     expect(isDiscountError(null)).toBe(false);
+    // Free text alone is not enough, even when it mentions a discount or coupon.
+    expect(isDiscountError({ message: "No such coupon: 'abc'" })).toBe(false);
+    expect(isDiscountError({ message: "This promotion code is inactive" })).toBe(false);
+    expect(isDiscountError({ message: "Discount service unavailable", code: "api_error" })).toBe(false);
+    expect(isDiscountError({ message: "No such price", code: "resource_missing", param: "line_items[0][price]" })).toBe(false);
+    expect(isDiscountError({ message: "Bad", param: "customer_discount_note" })).toBe(false);
+  });
+
+  it("does not retry an unrelated error whose message mentions a discount", async () => {
+    vi.stubEnv("STRIPE_FOUNDING_COUPON_ID", "founding_50_3mo");
+    const t = convexTest(schema);
+    calls.discountWordError = true;
+    await expect(
+      t.action(api.billing.beginPublicCheckout, { tier: "growth", interval: "month" }),
+    ).rejects.toThrow(/discount/);
+    expect(calls.checkout).toHaveLength(1);
   });
 });
 

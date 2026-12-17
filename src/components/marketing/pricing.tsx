@@ -26,7 +26,7 @@ export function Pricing() {
             booking commission.
           </p>
           {EARLY_ADOPTER_OPEN && (
-            <p className="font-grotesk mt-3 text-[15px] font-semibold text-gold-deep" data-founding-offer>
+            <p className="font-grotesk mt-3 text-[15px] font-semibold text-gold-dim" data-founding-offer>
               Founding offer: {OFFER_PHRASE}.
             </p>
           )}

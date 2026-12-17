@@ -421,14 +421,26 @@ export async function resolveFoundingDiscounts(
 
 /** True when a Stripe error is about the discount itself (coupon or promotion
  *  code invalid, expired, used up, or gone), not about the rest of the
- *  checkout. Only these errors trigger the retry without the discount. */
+ *  checkout. Only these errors trigger the retry without the discount.
+ *
+ *  Decided from Stripe's structured fields only, never from free text:
+ *  - `param` names the discount: `discounts`, `discounts[0][coupon]`,
+ *    `discounts[0][promotion_code]`, `coupon` or `promotion_code`
+ *    (e.g. `resource_missing` for a deleted coupon), or
+ *  - `code` is a coupon / promotion code error, such as `coupon_expired`.
+ *  An unrelated error whose message happens to mention a discount or coupon
+ *  is not treated as a discount error. */
 export function isDiscountError(err: unknown): boolean {
-  const e = err as { message?: string; param?: string; code?: string } | null;
-  if (!e) return false;
-  if (typeof e.param === "string" && /discount|coupon|promotion/i.test(e.param)) return true;
-  if (typeof e.code === "string" && /coupon|promotion/i.test(e.code)) return true;
-  const m = String(e.message ?? "");
-  return /coupon|promotion code|promotion_code|discount/i.test(m);
+  const e = err as {
+    param?: unknown;
+    code?: unknown;
+    raw?: { param?: unknown; code?: unknown } | null;
+  } | null;
+  if (!e || typeof e !== "object") return false;
+  const param = typeof e.param === "string" ? e.param : typeof e.raw?.param === "string" ? e.raw.param : "";
+  const code = typeof e.code === "string" ? e.code : typeof e.raw?.code === "string" ? e.raw.code : "";
+  if (/^(discounts?|coupon|promotion_code)(\[|$|\.)/.test(param)) return true;
+  return /^(coupon|promotion_code)(_|$)/.test(code);
 }
 
 /** Forget the cached founding offer id, e.g. after Stripe rejected it. */
