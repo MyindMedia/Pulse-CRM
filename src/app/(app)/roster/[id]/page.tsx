@@ -253,7 +253,13 @@ export default function ArtistDetailPage() {
       <div className="rise-stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile
           label="Lifetime value"
-          value={<CountUp to={data.lifetimeValueCents} format={(n) => money(n, { compact: true })} />}
+          value={
+            typeof data.lifetimeValueCents === "number" ? (
+              <CountUp to={data.lifetimeValueCents} format={(n) => money(n, { compact: true })} />
+            ) : (
+              "-"
+            )
+          }
           icon={DollarSign}
           accent
           onClick={data.outstandingCents !== null && data.invoices.length > 0 ? () => setTab("invoices") : undefined}

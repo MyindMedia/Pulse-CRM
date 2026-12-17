@@ -1,7 +1,8 @@
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import { currentOrg } from "./lib/tenant";
+import { scrubWalkInSession } from "./lib/visitorContacts";
 
 /* ============================================================
    Arrival prep - the front-desk checklist for upcoming client
@@ -185,14 +186,17 @@ export const brief = query({
       }
     }
 
+    // A walk-in's email or phone in the booking's title or notes leaves for a
+    // caller without visitors.read (#221).
+    const shown = await scrubWalkInSession(ctx, s);
     return {
       _id: s._id,
-      title: s.title,
+      title: shown.title,
       status: s.status,
       serviceType: s.serviceType,
       startTime: s.startTime,
       endTime: s.endTime,
-      notes: s.notes ?? null,
+      notes: shown.notes ?? null,
       artistName: artist?.name ?? "Unknown",
       roomName: room?.name ?? null,
       engineerName: engineer?.name ?? null,

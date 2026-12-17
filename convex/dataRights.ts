@@ -17,9 +17,11 @@
    clients) and audited. Erasure requires an owner/manager capability.
    ============================================================ */
 import { v } from "convex/values";
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { currentOrgWithCapability, currentActor } from "./lib/tenant";
+import { resolveViewer } from "./lib/access";
+import { walkInContactsHidden } from "./lib/visitorContacts";
 import { redactText, piiTerms } from "./lib/redact";
 import { normalizePhone } from "./lib/phone";
 
@@ -31,6 +33,10 @@ export const exportArtist = query({
     const orgId = await currentOrgWithCapability(ctx, "artists.read");
     const artist = await ctx.db.get(artistId);
     if (!artist || artist.orgId !== orgId) return null;
+    // The export is the client's contact record. A walk-in's is not for a
+    // caller without visitors.read (#221 M2): null, as for a missing client.
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+    if (walkInContactsHidden(artist, caps)) return null;
 
     const [sessions, invoices, songs, opps, messages, waitlist] = await Promise.all([
       ctx.db.query("sessions").withIndex("by_artist", (q) => q.eq("artistId", artistId)).collect(),

@@ -1,7 +1,7 @@
 import { fileUrl } from "./lib/media";
-import { query, action, internalQuery } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { mutation } from "./functions";
+import { action, mutation, query } from "./functions";
 import { alertStudioOfClientMessage } from "./lib/messageAlerts";
 import type { QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";

@@ -1,4 +1,5 @@
 import { moneySight, redactMoney, PROCESSOR_FIELDS } from "./money";
+import { canSeeWalkInContacts, isWalkInClient } from "./visitorContacts";
 
 /* Tables the native clients keep a local copy of.
  *
@@ -280,7 +281,16 @@ function holdsGate(
  * gate: each re-snapshots instead of keeping rows fetched under the old answer.
  * The epoch moves whenever what a projection strips changes, so every device
  * re-fetches once. */
-const MIRROR_EPOCH = "m2";
+// m3: intern devices must re-snapshot artists so walk-in contacts
+// (source visitor_qr) already cached under m2 are dropped.
+// m4: intern devices re-snapshot sessions and clientMessages so a walk-in's
+// booked contact and quoted email or phone cached under m3 are dropped.
+// m5: intern devices re-snapshot sessions, songs and projects so a walk-in's
+// email or phone typed into notes, titles or briefs cached under m4 is dropped.
+// m6: intern devices re-snapshot every mirrored table; walk-in contacts are
+// now scrubbed from all free text, including song reference tracks and
+// project tasks, and quoted in other clients' records.
+const MIRROR_EPOCH = "m6";
 
 export function mirrorSightTag(viewer: MirrorViewer): string {
   const sight = moneySight(viewer.capabilities);
@@ -340,6 +350,15 @@ export function rowAllowed(
   doc: Record<string, unknown>,
   viewer: MirrorViewer,
 ): boolean {
+  // Walk-in-created clients carry name/email/phone. Interns already cannot
+  // open the visitor log; the artists mirror must not be the way in.
+  if (
+    table === "artists" &&
+    isWalkInClient(doc) &&
+    !canSeeWalkInContacts(viewer.capabilities)
+  ) {
+    return false;
+  }
   if (holdsGate(MIRRORED_CAPABILITY[table], viewer.capabilities)) return true;
   const field = MIRRORED_OWN_ROWS[table];
   if (!field || !viewer.memberId) return false;

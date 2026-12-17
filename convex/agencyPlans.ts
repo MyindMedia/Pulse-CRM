@@ -1,6 +1,6 @@
 import { formatUsd } from "./lib/pricing";
-import { query } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+
+import { internalMutation, mutation, query } from "./functions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";

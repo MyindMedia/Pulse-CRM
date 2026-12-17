@@ -1,6 +1,6 @@
-import { action, query, internalAction, internalQuery } from "./_generated/server";
+import { internalAction, internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
-import { internalMutation, mutation } from "./functions";
+import { action, internalMutation, mutation, query } from "./functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";

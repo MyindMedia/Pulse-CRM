@@ -1,7 +1,7 @@
 import { fileRefV } from "./lib/fileRef";
 import { claimFile, fileUrl, retireFile } from "./lib/media";
-import { query, internalQuery } from "./_generated/server";
-import { mutation } from "./functions";
+import { internalQuery } from "./_generated/server";
+import { mutation, query } from "./functions";
 import type { QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -243,7 +243,6 @@ export const canTheme = query({
     return await orgHasFeature(ctx, orgId, "whiteLabelUi");
   },
 });
-
 
 /* ============================================================
    Public theming.

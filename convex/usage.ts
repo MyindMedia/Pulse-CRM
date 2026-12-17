@@ -1,6 +1,6 @@
 import { fileSize, type FileRef } from "./lib/media";
-import { query, internalQuery, type QueryCtx, type MutationCtx } from "./_generated/server";
-import { internalMutation } from "./functions";
+import { internalQuery, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { internalMutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
@@ -36,7 +36,6 @@ export function periodFor(metric: string, now: number = Date.now()): string {
   const month = String(d.getUTCMonth() + 1).padStart(2, "0");
   return `${d.getUTCFullYear()}-${month}`;
 }
-
 
 /**
  * Plain upsert helper - increment usageCounters[orgId, period(metric), metric]
@@ -100,7 +99,6 @@ async function readCounter(
     .first();
   return row?.value ?? 0;
 }
-
 
 /**
  * Usage counted against a plan cap. On a pooled tier (Max) the allowance is

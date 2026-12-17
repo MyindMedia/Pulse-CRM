@@ -1,5 +1,6 @@
+import { query } from "../functions";
 import { fileUrl } from "../lib/media";
-import { query } from "../_generated/server";
+
 import { v } from "convex/values";
 
 /** Display-only fields for the studio-branded card image at

@@ -1,10 +1,11 @@
-import { query } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+
+import { internalMutation, mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { requireCapability, resolveViewer, AccessError } from "./lib/access";
 import type { Viewer } from "./lib/accessTypes";
+import { scrubWalkInProjects } from "./lib/visitorContacts";
 import { orgGate } from "./lib/tier";
 import { migrateTierValue } from "./lib/legacyPlans";
 import { capabilitiesForTier, upgradeError } from "./lib/entitlements";
@@ -253,7 +254,7 @@ export const board = query({
     const cards = await cardsForOrg(ctx, orgId, nowMs ?? Date.now());
     return {
       stages: PROJECT_STAGES,
-      projects: cards.sort((a, b) => (a.dueDate ?? Infinity) - (b.dueDate ?? Infinity) || b.updatedAt - a.updatedAt),
+      projects: await scrubWalkInProjects(ctx, orgId, cards.sort((a, b) => (a.dueDate ?? Infinity) - (b.dueDate ?? Infinity) || b.updatedAt - a.updatedAt)),
     };
   },
 });
@@ -272,12 +273,17 @@ export const get = query({
       ctx.db.query("members").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect(),
     ]);
     const names = new Map(members.map((m) => [m._id as string, m.name]));
+    const [shown] = await scrubWalkInProjects(ctx, orgId, [
+      {
+        ...p,
+        tasks: tasks
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map((t) => ({ ...t, ownerName: t.ownerMemberId ? names.get(t.ownerMemberId) ?? null : null })),
+      },
+    ]);
     return {
-      ...p,
+      ...shown,
       ownerName: owner?.name ?? null,
-      tasks: tasks
-        .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map((t) => ({ ...t, ownerName: t.ownerMemberId ? names.get(t.ownerMemberId) ?? null : null })),
       links: links.sort((a, b) => a.createdAt - b.createdAt),
     };
   },
@@ -313,7 +319,7 @@ export const todayCards = query({
       enabled: true as const,
       activeCount: live.length,
       overdueCount: live.filter((c) => c.overdue || c.overdueTaskCount > 0).length,
-      projects: live.slice(0, Math.max(1, Math.min(limit ?? 4, 12))),
+      projects: await scrubWalkInProjects(ctx, orgId, live.slice(0, Math.max(1, Math.min(limit ?? 4, 12)))),
     };
   },
 });

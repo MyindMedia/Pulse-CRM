@@ -1,6 +1,6 @@
-import { query } from "./_generated/server";
+
 import type { QueryCtx, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { ConvexError, v } from "convex/values";
 import { currentOrg } from "./lib/tenant";
 

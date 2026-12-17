@@ -1,5 +1,6 @@
+import { action, query } from "./functions";
 import { fileUrl } from "./lib/media";
-import { query, action, internalQuery, MutationCtx } from "./_generated/server";
+import { internalQuery, MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";

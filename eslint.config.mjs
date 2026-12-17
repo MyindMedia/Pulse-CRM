@@ -44,6 +44,14 @@ const eslintConfig = defineConfig([
           importNames: ["mutation", "internalMutation"],
           message:
             "Import `mutation` / `internalMutation` from convex/functions.ts. The raw constructors skip the change-feed triggers, so anything they write never reaches a synced device.",
+        }, {
+          // Public queries and actions defined with the raw constructors skip
+          // the walk-in contact scrub at the boundary (#221), and receipts.ts
+          // did exactly that. Internal builders stay importable.
+          group: ["**/_generated/server"],
+          importNames: ["query", "action"],
+          message:
+            "Import `query` / `action` from convex/functions.ts. The raw constructors skip the walk-in contact scrub on returned values and thrown errors.",
         }],
       }],
     },

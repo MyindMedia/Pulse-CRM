@@ -1,5 +1,5 @@
-import { query, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { MutationCtx } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { currentOrgWithCapability } from "./lib/tenant";
@@ -198,7 +198,10 @@ async function recordVisit(
       phone: nextPhone,
       ...(filled && !existing.contactOnFile ? { contactOnFile: {} } : {}),
       lastContactAt: Date.now(),
-      source: existing.source ?? "visitor_qr",
+      // Do not stamp source on an existing match. First-touch attribution
+      // already won if they have one; a hand-added or older row with no
+      // source must stay sourceless, or it flips to visitor_qr and
+      // disappears from intern Clients (#221 M1).
       ...(existing.tags.includes("Visitor") ? {} : { tags: [...existing.tags, "Visitor"] }),
     });
   } else {

@@ -1,10 +1,11 @@
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import type { MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
-import { requireCapability, AccessError } from "./lib/access";
+import { requireCapability, AccessError, resolveViewer } from "./lib/access";
+import { walkInContactsHidden } from "./lib/visitorContacts";
 import { upsertProposed, type ProposedAction } from "./opsBrain";
 
 /* ============================================================
@@ -230,6 +231,7 @@ export const list = query({
     const active = rows
       .filter((r) => r.status === "waiting" || r.status === "notified")
       .sort((a, b) => b.createdAt - a.createdAt);
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
     return Promise.all(
       active.map(async (r) => {
         const artist = await ctx.db.get(r.artistId);
@@ -237,7 +239,8 @@ export const list = query({
         return {
           ...r,
           artistName: artist?.name ?? "Unknown",
-          artistEmail: artist?.email ?? null,
+          // A walk-in's email stays away from callers without visitors.read (#221 M2).
+          artistEmail: walkInContactsHidden(artist, caps) ? null : (artist?.email ?? null),
           roomName: room?.name ?? null,
         };
       }),

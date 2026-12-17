@@ -672,7 +672,7 @@ export function MessageLog({ sessionId }: { sessionId: Id<"sessions"> }) {
               </div>
               <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-steel">{msg.body}</p>
               <p className="mt-1 truncate font-meta text-[0.5625rem] uppercase tracking-wide text-steel/70">
-                {msg.channel} · {msg.recipient}
+                {msg.channel}{msg.recipient ? ` · ${msg.recipient}` : ""}
               </p>
               {notificationNotSentNote(msg) && (
                 <p className="mt-1 text-[0.625rem] font-medium text-gold">{notificationNotSentNote(msg)}</p>

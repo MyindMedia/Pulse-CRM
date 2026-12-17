@@ -1,12 +1,13 @@
-import { query, QueryCtx, MutationCtx } from "./_generated/server";
+import { QueryCtx, MutationCtx } from "./_generated/server";
 import { stampContact, stampBookedContactOnCompletion } from "./lib/agentAutoSend";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { fireRules } from "./agentRules";
 import { queuePayoutForSession } from "./payouts";
 import { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { resolveViewer } from "./lib/access";
+import { scrubWalkInSessionChildren, scrubWalkInSessions } from "./lib/visitorContacts";
 import {
   assertNoBufferConflict,
   recomputeRoomStatus,
@@ -56,6 +57,9 @@ async function hydrate(ctx: QueryCtx, s: Doc<"sessions">) {
     s.roomId ? ctx.db.get(s.roomId) : null,
     s.engineerId ? ctx.db.get(s.engineerId) : null,
   ]);
+  // Walk-in contacts are removed by the callers (scrubWalkInSessions): the
+  // walk-in's name stays; the booked contact and any email or phone in the
+  // session's free text leave for a caller without visitors.read (#221 M2).
   return {
     ...s,
     artistName: artist?.name ?? "Unknown",
@@ -74,7 +78,7 @@ export const list = query({
       : await ctx.db.query("sessions").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     const hydrated = await Promise.all(rows.map((r) => hydrate(ctx, r)));
     // Rates, deposits and balances stay with whoever may see money (lib/money.ts).
-    return redactEach("sessions", hydrated.sort((a, b) => a.startTime - b.startTime), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, hydrated.sort((a, b) => a.startTime - b.startTime)), await currentMoneySight(ctx));
   },
 });
 
@@ -86,7 +90,7 @@ export const inRange = query({
       .query("sessions")
       .withIndex("by_org_start", (q) => q.eq("orgId", orgId).gte("startTime", from).lte("startTime", to))
       .collect();
-    return redactEach("sessions", await Promise.all(rows.map((r) => hydrate(ctx, r))), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, await Promise.all(rows.map((r) => hydrate(ctx, r)))), await currentMoneySight(ctx));
   },
 });
 
@@ -102,7 +106,7 @@ export const upcoming = query({
       // push a live booking or a pending request out of view.
       .filter((q) => q.and(q.neq(q.field("status"), "cancelled"), q.neq(q.field("status"), "no_show")))
       .take(limit ?? 8);
-    return redactEach("sessions", await Promise.all(rows.map((r) => hydrate(ctx, r))), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, await Promise.all(rows.map((r) => hydrate(ctx, r)))), await currentMoneySight(ctx));
   },
 });
 
@@ -113,7 +117,10 @@ export const get = query({
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) return null;
     const log = await ctx.db.query("engineeringLogs").withIndex("by_session", (q) => q.eq("sessionId", id)).first();
-    return { ...redactMoney("sessions", await hydrate(ctx, s), await currentMoneySight(ctx)), engineeringLog: log };
+    const [row] = await scrubWalkInSessions(ctx, [await hydrate(ctx, s)]);
+    // The recall sheet's notes are free text on the same booking.
+    const engineeringLog = log ? (await scrubWalkInSessionChildren(ctx, s, [log], ["notes"]))[0] : log;
+    return { ...redactMoney("sessions", row, await currentMoneySight(ctx)), engineeringLog };
   },
 });
 
@@ -1176,8 +1183,11 @@ export const myEngineerRequests = query({
         x.endTime >= now &&
         x.status !== "cancelled",
     );
+    // A walk-in's email or phone typed into the title leaves for a caller
+    // without visitors.read (#221).
+    const shown = await scrubWalkInSessions(ctx, rows, ["title"]);
     return await Promise.all(
-      rows
+      shown
         .sort((a, b) => a.startTime - b.startTime)
         .map(async (x) => {
           const [artist, room] = await Promise.all([
@@ -1319,7 +1329,6 @@ export const overrideEngineerConfirmation = mutation({
     return { ok: true };
   },
 });
-
 
 /** The signed-in team member, or undefined for the demo / system viewer or an
  *  agency user without a seat. Used to stamp who created a booking. */

@@ -171,3 +171,22 @@ describe("what a person may hold about themselves", () => {
     expect(tablesFor(new Set(STUDIO_ROLE_CAPABILITIES.intern))).toContain("arrivalPrep");
   });
 });
+
+
+describe("walk-in artist rows on the device mirror", () => {
+  const intern = { capabilities: new Set<string>(STUDIO_ROLE_CAPABILITIES.intern) };
+  const owner = { capabilities: new Set<string>(STUDIO_ROLE_CAPABILITIES.owner) };
+  const assistant = { capabilities: new Set<string>(STUDIO_ROLE_CAPABILITIES.assistant_engineer) };
+  const walkIn = { _id: "a1", orgId: "o", name: "Ray Walkin", email: "ray@example.com", phone: "555-0101", source: "visitor_qr" };
+  const booked = { _id: "a2", orgId: "o", name: "Sky", email: "sky@studio.com", source: "web_booking" };
+
+  it("refuses a visitor_qr artist to an intern, and still sends a real client", () => {
+    expect(rowAllowed("artists", walkIn, intern)).toBe(false);
+    expect(rowAllowed("artists", booked, intern)).toBe(true);
+  });
+
+  it("still sends walk-in artists to roles that hold visitors.read", () => {
+    expect(rowAllowed("artists", walkIn, owner)).toBe(true);
+    expect(rowAllowed("artists", walkIn, assistant)).toBe(true);
+  });
+});

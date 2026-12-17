@@ -12,8 +12,8 @@
    so no public endpoint here can spend Pulse's Google quota.
    ============================================================ */
 import { v, ConvexError } from "convex/values";
-import { action, internalMutation, internalQuery, query } from "./_generated/server";
-import { mutation } from "./functions";
+import { internalMutation, internalQuery } from "./_generated/server";
+import { action, mutation, query } from "./functions";
 import { internal } from "./_generated/api";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";

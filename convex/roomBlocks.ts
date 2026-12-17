@@ -1,12 +1,14 @@
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 import { currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { requireCapability } from "./lib/access";
 import { bookingFeatures, sessionHoldsSlot } from "./lib/roomBusy";
 import { orgTz, whenLabel } from "./lib/tz";
 import { blockRange, blockValueCents } from "./lib/roomBlockRange";
+import { callerHidesWalkInContacts } from "./lib/visitorContacts";
 import { currentMemberId } from "./sessions";
 
 /* Room blocks: an owner or manager holds a room for a day, week or month
@@ -67,7 +69,7 @@ async function overlappingBlock(
 }
 
 async function checkRange(
-  ctx: { db: any },
+  ctx: MutationCtx,
   args: {
     orgId: string;
     org: Doc<"orgs"> | null;
@@ -81,7 +83,13 @@ async function checkRange(
 ) {
   const tz = orgTz(args.org);
   const clash = await overlappingBlock(ctx, args.roomId, args.start, args.end, args.excludeBlockId);
-  if (clash) throw new ConvexError(`This room is already blocked then ("${clash.label}").`);
+  if (clash) {
+    throw new ConvexError(
+      (await callerHidesWalkInContacts(ctx))
+        ? "This room is already blocked then."
+        : `This room is already blocked then ("${clash.label}").`,
+    );
+  }
   const sessions = await conflictingSessions(ctx, args.orgId, args.roomId, args.start, args.end, tz);
   if (sessions.length > 0) {
     if (args.force && !args.isOwner) {
@@ -89,7 +97,7 @@ async function checkRange(
     }
     if (!args.force) {
       throw new ConvexError(
-        `${sessions.length} session${sessions.length === 1 ? "" : "s"} already booked in that range: ${sessions.join("; ")}. Move or cancel them first${args.isOwner ? ", or block anyway" : ""}.`,
+        `${sessions.length} session${sessions.length === 1 ? "" : "s"} already booked in that range${(await callerHidesWalkInContacts(ctx)) ? "" : `: ${sessions.join("; ")}`}. Move or cancel them first${args.isOwner ? ", or block anyway" : ""}.`,
       );
     }
   }
