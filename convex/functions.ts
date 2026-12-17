@@ -23,7 +23,7 @@ import {
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { QueryCtx, MutationCtx, ActionCtx } from "./_generated/server";
-import { boundaryWalkInContacts, scrubPublicResult, scrubStringsDeep, scrubAgainstContacts } from "./lib/visitorContacts";
+import { boundaryWalkInContacts, scrubPublicResult, deepScrub } from "./lib/visitorContacts";
 import { internalQuery } from "./_generated/server";
 import type { DataModel } from "./_generated/dataModel";
 import { ConvexError } from "convex/values";
@@ -157,8 +157,13 @@ export const internalMutation = ((definition: any) => // eslint-disable-line @ty
 function scrubbed<T>(definition: T, register: (d: any) => any): any {
   const wrap =
     (handler: (ctx: QueryCtx | MutationCtx, ...args: never[]) => unknown) =>
-    async (ctx: QueryCtx | MutationCtx, ...args: never[]) =>
-      scrubPublicResult(ctx, await handler(ctx, ...args));
+    async (ctx: QueryCtx | MutationCtx, ...args: never[]) => {
+      try {
+        return await scrubPublicResult(ctx, await handler(ctx, ...args));
+      } catch (err) {
+        throw await scrubThrown(ctx, err);
+      }
+    };
   if (typeof definition === "function") return register(wrap(definition as never));
   const d = definition as { handler: (ctx: QueryCtx | MutationCtx, ...args: never[]) => unknown };
   return register({ ...d, handler: wrap(d.handler) });
@@ -177,15 +182,57 @@ function scrubbedAction(definition: any): any {
   const wrap =
     (handler: (ctx: ActionCtx, ...args: never[]) => unknown) =>
     async (ctx: ActionCtx, ...args: never[]) => {
-      const result = await handler(ctx, ...args);
+      let result: unknown;
+      try {
+        result = await handler(ctx, ...args);
+      } catch (err) {
+        throw await scrubThrownAction(ctx, err);
+      }
       if (result === null || result === undefined) return result;
       const identity = await ctx.auth.getUserIdentity();
       if (!identity) return result;
       const set = await ctx.runQuery(internal.functions.walkInContactsForAction, {});
       if (!set) return result;
-      return scrubStringsDeep(result, (t) => scrubAgainstContacts(t, set));
+      return deepScrub(result, set);
     };
   if (typeof definition === "function") return rawAction(wrap(definition) as never);
   return rawAction({ ...definition, handler: wrap(definition.handler) } as never);
 }
+/** Thrown errors skip the return-value scrub, and clash or duplicate
+ *  refusals can quote stored text (#221, QA re-check of 73fd84c7). For a
+ *  caller without visitors.read, scrub the message of an Error and every
+ *  string in a ConvexError's data, then rethrow the same kind of error. */
+async function scrubErrorWith(err: unknown, scrub: (v: unknown) => unknown): Promise<unknown> {
+  if (err instanceof ConvexError) {
+    const data = scrub(err.data);
+    if (data === err.data) return err;
+    const next = new ConvexError(data as never);
+    next.stack = err.stack;
+    return next;
+  }
+  if (err instanceof Error && typeof err.message === "string") {
+    const message = scrub(err.message) as string;
+    if (message !== err.message) {
+      err.message = message;
+    }
+  }
+  return err;
+}
+
+async function scrubThrown(ctx: QueryCtx | MutationCtx, err: unknown): Promise<unknown> {
+  if (!(err instanceof Error)) return err;
+  const set = await boundaryWalkInContacts(ctx).catch(() => null);
+  if (!set) return err;
+  return scrubErrorWith(err, (v) => deepScrub(v, set));
+}
+
+async function scrubThrownAction(ctx: ActionCtx, err: unknown): Promise<unknown> {
+  if (!(err instanceof Error)) return err;
+  const identity = await ctx.auth.getUserIdentity().catch(() => null);
+  if (!identity) return err;
+  const set = await ctx.runQuery(internal.functions.walkInContactsForAction, {}).catch(() => null);
+  if (!set) return err;
+  return scrubErrorWith(err, (v) => deepScrub(v, set));
+}
+
 export const action = scrubbedAction as typeof rawAction;

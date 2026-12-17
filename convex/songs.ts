@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import { currentOrg, currentOrgWithCapability} from "./lib/tenant";
 import {
   callerCapabilities,
+  callerHidesWalkInContacts,
   stripArtistContacts,
   stripBookedContact,
   scrubWalkInSessions,
@@ -425,7 +426,13 @@ export const update = mutation({
       const dupe = (
         await ctx.db.query("songs").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()
       ).find((s) => s._id !== id && s.isrc === patch.isrc);
-      if (dupe) throw new Error(`ISRC ${patch.isrc} is already assigned to "${dupe.title}"`);
+      if (dupe) {
+        throw new Error(
+          (await callerHidesWalkInContacts(ctx))
+            ? `ISRC ${patch.isrc} is already assigned to another song`
+            : `ISRC ${patch.isrc} is already assigned to "${dupe.title}"`,
+        );
+      }
     }
     // Drop keys the caller did not send (undefined). A passed `null` is an
     // explicit clear -> map to `undefined` so db.patch removes the field.

@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { currentOrgWithCapability, currentActor } from "./lib/tenant";
 import { orgHasFeature } from "./lib/entitlements";
+import { callerHidesWalkInContacts } from "./lib/visitorContacts";
 import { generateCode, isOverdue, isValidCode, normalizeCode } from "./lib/gearCode";
 
 /* ============================================================
@@ -192,7 +193,9 @@ export const checkOut = mutation({
     }
     const open = await openFor(ctx, item._id);
     if (open) {
-      throw new ConvexError({ code: "ALREADY_OUT", message: `${item.name} is already checked out to ${open.holderLabel}` });
+      throw new ConvexError({ code: "ALREADY_OUT", message: (await callerHidesWalkInContacts(ctx))
+        ? "This item is already checked out"
+        : `${item.name} is already checked out to ${open.holderLabel}` });
     }
     const now = Date.now();
     if (args.dueAt !== undefined && args.dueAt <= now) {

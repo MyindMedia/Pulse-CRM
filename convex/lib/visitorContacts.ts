@@ -87,6 +87,14 @@ function digitsBody(digits: string): string {
   return [...digits].join(PHONE_SEP);
 }
 
+/** Source of one phone pattern. Both edges need a boundary that is not a
+ *  letter or a digit, so a digit run inside an id or token
+ *  ("jd7k5550177m2x", ISRC "USQA15550177") is left alone. */
+function phonePatternSource(body: string, lead: string): string {
+  return "(?<![\\p{L}\\p{N}])" + lead + digitsBody(body) + "\\)?" + "(?![\\p{L}\\p{N}])";
+}
+const PHONE_LEAD = "(?:(?<![A-Za-z\\d])\\+?1" + PHONE_SEP + ")?\\(?";
+
 /** Patterns that match a phone number however its digits are grouped:
  *  5550177, 555-0177, 555 0177, 555.0177, (555) 0177, 555/0177, and for a
  *  10-digit number (415) 555-0142, 415.555.0142, +1 415 555 0142.
@@ -104,7 +112,7 @@ export function phonePatterns(phone: string | null | undefined): RegExp[] {
   // before it, so the label in "F1 (555) 0177" is not swallowed.
   const lead = "(?:(?<![A-Za-z\\d])\\+?1" + PHONE_SEP + ")?\\(?";
   // Not inside a longer run of digits (an id, an invoice number).
-  const make = (body: string) => new RegExp("(?<!\\d)" + lead + digitsBody(body) + "\\)?" + "(?!\\d)", "g");
+  const make = (body: string) => new RegExp(phonePatternSource(body, lead), "gu");
   const out = [make(local)];
   if (local.length === 10) out.push(make(local.slice(3)));
   return out;
@@ -498,8 +506,27 @@ export function scrubAgainstContacts(text: string, set: ContactSet): string {
   return out;
 }
 
-function deepScrub(value: unknown, set: ContactSet): unknown {
-  if (typeof value === "string") return scrubAgainstContacts(value, set);
+/** A client record the caller is allowed to see: an artists document that is
+ *  not a walk-in. Walk-in artists never reach such a caller with their
+ *  contacts (stripped or filtered earlier), and the check keeps it that way. */
+function isVisibleClientRecord(o: Record<string, unknown>): boolean {
+  return (
+    typeof o._id === "string" &&
+    typeof o.orgId === "string" &&
+    typeof o.name === "string" &&
+    Array.isArray(o.genres) &&
+    Array.isArray(o.tags) &&
+    typeof o.status === "string" &&
+    typeof o.sessionCount === "number" &&
+    o.source !== WALK_IN_SOURCE
+  );
+}
+
+/** Fields that hold the record's own contact details. */
+const OWN_CONTACT_FIELDS = new Set(["email", "phone", "contactOnFile"]);
+
+export function deepScrub(value: unknown, set: ContactSet): unknown {
+  if (typeof value === "string") return scrubAgainstContactsFast(value, set);
   if (Array.isArray(value)) {
     let changed = false;
     const out = value.map((v) => {
@@ -514,8 +541,11 @@ function deepScrub(value: unknown, set: ContactSet): unknown {
     if (proto !== Object.prototype && proto !== null) return value; // ArrayBuffer, Blob, ...
     let changed = false;
     const out: Record<string, unknown> = {};
+    // A visible real client's own email and phone stay, even when a walk-in
+    // happens to share the same value (#221, QA re-check of 73fd84c7).
+    const own = isVisibleClientRecord(value as Record<string, unknown>);
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const n = deepScrub(v, set);
+      const n = own && OWN_CONTACT_FIELDS.has(k) ? v : deepScrub(v, set);
       if (n !== v) changed = true;
       out[k] = n;
     }
@@ -530,4 +560,150 @@ export async function scrubPublicResult<T>(ctx: QueryCtx | MutationCtx, result: 
   const set = await boundaryWalkInContacts(ctx);
   if (!set) return result;
   return deepScrub(result, set) as T;
+}
+
+/* Candidate lookup. The phone patterns only ever match a run of digits joined
+ * by separators (PHONE_SEP), optionally led by "+1"/"1" and "(", and followed
+ * by ")". So a string is split once into such runs, each run's digits are
+ * read, and the runs are looked up in maps keyed by digits. Only contacts
+ * whose digits occur in the string get their regex applied, in the original
+ * order. A regex match always lies inside one run, so the result is the same
+ * as applying every contact's regex. */
+type PhoneEntry = { raw: RegExp | null; rawText: string | null; patterns: RegExp[]; keys: string[] };
+type FastContacts = {
+  emails: { re: RegExp; needles: string[] }[];
+  emailNeedles: string[];
+  phones: PhoneEntry[];
+  byKey: Map<string, number[]>;
+  byRaw: { text: string; index: number }[];
+  minEmailLen: number;
+};
+
+const HAS_DIGIT = /\d/;
+const fastMemo = new WeakMap<ContactSet, FastContacts>();
+
+function isPhoneSep(s: string, i: number): boolean {
+  const c = s[i];
+  if (c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v" || c === "\u00a0" ||
+      c === "." || c === "-" || c === "\u2013" || c === "\u2014" || c === "(" || c === ")") return true;
+  if (c === "/") return !(i > 0 && /\s/.test(s[i - 1])) && !(i + 1 < s.length && /\s/.test(s[i + 1]));
+  // Other whitespace matched by \s.
+  return /\s/.test(c);
+}
+
+function compileFast(set: ContactSet): FastContacts {
+  const hit = fastMemo.get(set);
+  if (hit) return hit;
+  const emails = set.emails
+    .filter((email) => email.length >= 3)
+    .map((email) => {
+      const needles = [email.toLowerCase()];
+      const at = email.indexOf("@");
+      if (at >= 0) {
+        needles.push((email.slice(0, at) + "%40" + email.slice(at + 1)).toLowerCase());
+        const slug = email.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+        if (slug.length >= 6) needles.push(slug);
+      }
+      return { re: emailPattern(email), needles };
+    });
+  const phones: PhoneEntry[] = set.phones.map((phone) => {
+    const digits = phone.replace(/\D/g, "");
+    if (digits.length < 7) return { raw: new RegExp(escapeRe(phone), "g"), rawText: phone, patterns: [], keys: [] };
+    const local = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+    const keys = [local];
+    if (local.length === 10) keys.push(local.slice(3));
+    return { raw: null, rawText: null, patterns: phonePatterns(phone), keys };
+  });
+  const byKey = new Map<string, number[]>();
+  phones.forEach((p, i) => {
+    for (const k of p.keys) byKey.set(k, [...(byKey.get(k) ?? []), i]);
+  });
+  const compiled: FastContacts = {
+    emails,
+    emailNeedles: emails.flatMap((e) => e.needles),
+    phones,
+    byKey,
+    byRaw: phones.flatMap((p, i) => (p.rawText ? [{ text: p.rawText, index: i }] : [])),
+    minEmailLen: emails.length ? Math.min(...emails.flatMap((e) => e.needles.map((n) => n.length))) : Infinity,
+  };
+  fastMemo.set(set, compiled);
+  return compiled;
+}
+
+/** Every digit string of 7+ digits that a phone match could cover: within
+ *  each separator-joined run, the digits from any digit that starts the run
+ *  or follows a separator, up to any later digit, plus the same without a
+ *  leading "1". A superset of the matches, so a missed candidate cannot
+ *  happen; extra candidates only cost one regex that finds nothing. */
+function phoneRunKeys(s: string): Set<string> {
+  const keys = new Set<string>();
+  const n = s.length;
+  let i = 0;
+  while (i < n) {
+    const c = s.charCodeAt(i);
+    if (c < 48 || c > 57) { i++; continue; }
+    // Collect the run: digit positions and whether each starts a group.
+    const digits: string[] = [];
+    const groupStart: boolean[] = [];
+    let j = i;
+    let afterSep = true;
+    while (j < n) {
+      const d = s.charCodeAt(j);
+      if (d >= 48 && d <= 57) { digits.push(s[j]); groupStart.push(afterSep); afterSep = false; j++; continue; }
+      if (isPhoneSep(s, j)) { afterSep = true; j++; continue; }
+      break;
+    }
+    const total = digits.join("");
+    for (let a = 0; a < digits.length; a++) {
+      if (a !== 0 && !groupStart[a]) continue;
+      for (let b = a + 7; b <= digits.length; b++) {
+        const k = total.slice(a, b);
+        keys.add(k);
+        if (k.length > 7 && k.startsWith("1")) keys.add(k.slice(1));
+      }
+    }
+    i = j;
+  }
+  return keys;
+}
+
+/** Same result as scrubAgainstContacts, using compiled patterns and a
+ *  candidate lookup. */
+export function scrubAgainstContactsFast(text: string, set: ContactSet): string {
+  const c = compileFast(set);
+  let out = text;
+  if (c.emails.length && out.length >= c.minEmailLen) {
+    const lower = out.toLowerCase();
+    if (c.emailNeedles.some((nd) => lower.includes(nd))) {
+      for (const e of c.emails) out = out.replace(e.re, HIDDEN_CONTACT);
+    }
+  }
+  if (c.phones.length) {
+    const active = new Set<number>();
+    if (HAS_DIGIT.test(out)) {
+      const keys = phoneRunKeys(out);
+      for (const k of keys) for (const i of c.byKey.get(k) ?? []) active.add(i);
+    }
+    for (const r of c.byRaw) if (out.includes(r.text)) active.add(r.index);
+    if (active.size) {
+      c.phones.forEach((p, i) => {
+        if (!active.has(i)) return;
+        if (p.raw) out = out.replace(p.raw, HIDDEN_CONTACT);
+        for (const pattern of p.patterns) out = out.replace(pattern, HIDDEN_CONTACT);
+      });
+    }
+  }
+  return out;
+}
+
+/** True when the caller is a studio viewer without visitors.read, so refusal
+ *  messages should not quote stored free text that may hold walk-in contacts.
+ *  The boundary also scrubs thrown errors; this keeps the text out at source. */
+export async function callerHidesWalkInContacts(ctx: QueryCtx | MutationCtx): Promise<boolean> {
+  try {
+    const viewer = await resolveViewer(ctx);
+    return !canSeeWalkInContacts(viewer.capabilities as ReadonlySet<string>);
+  } catch {
+    return false;
+  }
 }
