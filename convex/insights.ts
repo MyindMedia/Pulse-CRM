@@ -1,7 +1,8 @@
 import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v } from "convex/values";
-import { currentOrg, assertOrg } from "./lib/tenant";
+import { currentOrg, assertOrg, currentMoneySight } from "./lib/tenant";
+import { redactInsights } from "./lib/money";
 import { AccessError } from "./lib/access";
 
 const statusV = v.union(
@@ -28,9 +29,12 @@ export const open = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .collect();
-    return rows
-      .filter((r) => r.status === "new" || r.status === "seen")
-      .slice(0, limit ?? 12);
+    // Client money in the prose (fees, comps, revenue). Drop those rows
+    // for anyone without invoices.read; floor-safe recaps stay.
+    return redactInsights(
+      rows.filter((r) => r.status === "new" || r.status === "seen"),
+      await currentMoneySight(ctx),
+    ).slice(0, limit ?? 12);
   },
 });
 
@@ -51,10 +55,11 @@ export const counts = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(500);
+    const visible = redactInsights(rows, await currentMoneySight(ctx));
     return {
-      new: rows.filter((r) => r.status === "new").length,
-      open: rows.filter((r) => r.status === "new" || r.status === "seen").length,
-      warning: rows.filter(
+      new: visible.filter((r) => r.status === "new").length,
+      open: visible.filter((r) => r.status === "new" || r.status === "seen").length,
+      warning: visible.filter(
         (r) => r.severity === "warning" && (r.status === "new" || r.status === "seen"),
       ).length,
     };

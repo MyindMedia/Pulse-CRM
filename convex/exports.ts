@@ -184,7 +184,7 @@ export const activityCsv = mutation({
         .withIndex("by_org", (q) => q.eq("orgId", orgId))
         .order("desc")
         .collect(),
-      await currentMoneySight(ctx),
+      await currentMoneySight(ctx, { allowLocked: true }),
     );
     const csv = toCsv(
       ["When", "Kind", "Summary", "Actor", "EntityType", "EntityId"],

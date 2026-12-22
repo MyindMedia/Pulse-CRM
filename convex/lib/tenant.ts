@@ -61,7 +61,7 @@ export function assertOrg<T extends { orgId: string } | null>(
 
 /** What money this caller may see (lib/money.ts). One resolve, for a read that
  *  returns rows carrying rates, values or pay and must strip them for the floor. */
-export async function currentMoneySight(ctx: Ctx): Promise<MoneySight> {
-  const viewer = await resolveViewer(ctx);
+export async function currentMoneySight(ctx: Ctx, opts?: ResolveOptions): Promise<MoneySight> {
+  const viewer = await resolveViewer(ctx, opts);
   return moneySight(viewer.capabilities as ReadonlySet<string>);
 }

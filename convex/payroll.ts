@@ -1,7 +1,7 @@
 import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v } from "convex/values";
-import { currentOrgWithCapability } from "./lib/tenant";
+import { currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { memberPay, hoursBetween } from "./lib/payroll";
 
 /* ============================================================
@@ -20,6 +20,11 @@ import { memberPay, hoursBetween } from "./lib/payroll";
 export const getSchedule = query({
   args: {},
   handler: async (ctx) => {
+    // Floor staff hitting /payroll used to trip the error boundary
+    // (CAPABILITY_DENIED). Return null so the page can show a no-access
+    // state instead of "This view hit a snag".
+    const sight = await currentMoneySight(ctx);
+    if (!sight.books) return null;
     const orgId = await currentOrgWithCapability(ctx, "insights.read");
     const org = await ctx.db
       .query("orgs")

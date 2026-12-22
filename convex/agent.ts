@@ -4,8 +4,9 @@ import type { QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { currentOrg, currentActor } from "./lib/tenant";
-import { requireCapability } from "./lib/access";
+import { currentOrg, currentActor, currentMoneySight } from "./lib/tenant";
+import { redactInsights, redactApprovals, isMoneyApproval } from "./lib/money";
+import { AccessError, requireCapability } from "./lib/access";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
 import { completeJSON, SMART_MODEL } from "./lib/openai";
@@ -177,11 +178,13 @@ export const listInsights = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentInsights")
       .withIndex("by_org_status", (q) => q.eq("orgId", orgId).eq("status", "active"))
       .order("desc")
       .take(20);
+    // Same rule as insights.open: drop rows whose prose carries a figure.
+    return redactInsights(rows, await currentMoneySight(ctx));
   },
 });
 
@@ -189,11 +192,12 @@ export const listApprovals = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentApprovals")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(40);
+    return redactApprovals(rows, await currentMoneySight(ctx));
   },
 });
 
@@ -672,6 +676,22 @@ export const _policyFor = internalQuery({
   },
 });
 
+
+/** Money-bearing approvals are hidden from listApprovals without
+ *  invoices.read; refuse decide-by-id the same way so a manager with
+ *  money off cannot approve a hidden create_invoice they already have
+ *  an id for. */
+function assertCanDecideApproval(
+  sight: { money: boolean },
+  ap: { actionType?: string; title?: string; explanation?: string; proposedPayload?: unknown },
+  editedPayload?: unknown,
+) {
+  const row = editedPayload !== undefined ? { ...ap, proposedPayload: editedPayload } : ap;
+  if (!sight.money && isMoneyApproval(row)) {
+    throw new AccessError("CAPABILITY_DENIED", "invoices.read required to act on a money approval");
+  }
+}
+
 // ── Approvals: approve / reject / execute ───────────────────────────────
 
 export const approveRequest = mutation({
@@ -682,6 +702,7 @@ export const approveRequest = mutation({
     const ap = await ctx.db.get(id);
     if (!ap || ap.orgId !== orgId) throw new ConvexError("Not found");
     if (ap.status !== "pending") throw new ConvexError(`Already ${ap.status}`);
+    assertCanDecideApproval(await currentMoneySight(ctx), ap, editedPayload);
     await ctx.db.patch(id, {
       status: "approved",
       decidedBy: "clerkUserId" in viewer ? viewer.clerkUserId : await currentActor(ctx),
@@ -700,6 +721,7 @@ export const rejectRequest = mutation({
     const viewer = await requireCapability(ctx, "ops.action.approve", { orgId });
     const ap = await ctx.db.get(id);
     if (!ap || ap.orgId !== orgId) throw new ConvexError("Not found");
+    assertCanDecideApproval(await currentMoneySight(ctx), ap);
     await ctx.db.patch(id, {
       status: "rejected",
       decidedBy: "clerkUserId" in viewer ? viewer.clerkUserId : undefined,

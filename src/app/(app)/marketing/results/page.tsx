@@ -10,6 +10,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Info } from "lucide-react";
 import { money, shortDate } from "@/lib/format";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { cn } from "@/lib/utils";
 import { TEMPLATES } from "@/components/social/template-picker";
 import { computeRange, RANGE_OPTIONS, type RangeDays } from "./range";
@@ -50,6 +51,7 @@ export default function ResultsPage() {
   // let one subscription settle long enough to deliver a result (posts.list
   // on the calendar page avoids this the same way, via monthBounds in a
   // useMemo keyed on year/month rather than the current instant).
+  const { canSeeClientMoney } = useCapabilities();
   const [selection, setSelection] = React.useState<Selection>(() => selectionFor(30));
   const rows = useQuery(api.marketing.results.perPost, { from: selection.from, to: selection.to });
   const summary = React.useMemo(() => (rows ? summarizeResults(rows) : null), [rows]);
@@ -94,8 +96,14 @@ export default function ResultsPage() {
                 <p className="text-sm text-bone">
                   <span className="font-grotesk font-semibold">{summary.totalClicks}</span> clicks,{" "}
                   <span className="font-grotesk font-semibold">{summary.totalBookings}</span>{" "}
-                  {summary.totalBookings === 1 ? "booking" : "bookings"},{" "}
-                  <span className="font-grotesk font-semibold">{money(summary.totalRevenueCents)}</span> revenue and{" "}
+                  {summary.totalBookings === 1 ? "booking" : "bookings"}
+                  {canSeeClientMoney ? (
+                    <>
+                      ,{" "}
+                      <span className="font-grotesk font-semibold">{money(summary.totalRevenueCents)}</span> revenue
+                    </>
+                  ) : null}{" "}
+                  and{" "}
                   <span className="font-grotesk font-semibold">{summary.totalRedemptions}</span> code{" "}
                   {summary.totalRedemptions === 1 ? "redemption" : "redemptions"} across {summary.postCount}{" "}
                   {summary.postCount === 1 ? "post" : "posts"} in the last {selection.days} days.
@@ -120,7 +128,7 @@ export default function ResultsPage() {
                 <TH>Post</TH>
                 <TH className="text-right">Clicks</TH>
                 <TH className="text-right">Bookings</TH>
-                <TH className="text-right">Revenue</TH>
+                {canSeeClientMoney && <TH className="text-right">Revenue</TH>}
                 <TH className="text-right">Code redemptions</TH>
                 <TH className="text-right">
                   <Tooltip
@@ -166,7 +174,9 @@ export default function ResultsPage() {
                     </TD>
                     <TD className="text-right">{r.clicks}</TD>
                     <TD className="text-right">{r.bookings}</TD>
-                    <TD className="text-right">{money(r.revenueCents)}</TD>
+                    {canSeeClientMoney && r.revenueCents !== undefined && (
+                      <TD className="text-right">{money(r.revenueCents)}</TD>
+                    )}
                     <TD className="text-right">{r.redemptions}</TD>
                     <TD className="text-right text-steel/50">{r.stats?.impressions ?? "Not available"}</TD>
                     <TD className="text-right text-steel/50">{r.stats?.engagements ?? "Not available"}</TD>
