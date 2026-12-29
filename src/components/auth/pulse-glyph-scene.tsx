@@ -323,7 +323,7 @@ function GlyphRig({ parallaxRef, resting, onReady }: PulseGlyphSceneProps) {
       if (!bootPlay) {
         sh.opacity = 0.52;
       } else {
-        const shStart = isMobileNow ? 1080 : 1300;
+        const shStart = isMobileNow ? 1730 : 2030;
         const shT = Math.min(1, Math.max(0, (elapsedMs - shStart) / 200));
         sh.opacity = 0.52 * shT;
       }
@@ -332,10 +332,10 @@ function GlyphRig({ parallaxRef, resting, onReady }: PulseGlyphSceneProps) {
     g.rotation.set(s.curRotX, s.curRotY, 0);
     g.position.set(s.curPosX, s.curPosY, s.curPosZ);
 
-    // 2. One-time pulse-line signal trace (HUD boot: 1700..2300ms desktop / 1420..1900ms mobile)
+    // 2. One-time pulse-line signal trace (HUD boot: 2400..2300ms desktop / 2100..1900ms mobile)
     const isMobileBoot = typeof window !== 'undefined' && window.innerWidth <= 860;
-    const traceStart = isMobileBoot ? 1420 : 1700;
-    const traceDur = isMobileBoot ? 480 : 600;
+    const traceStart = isMobileBoot ? 2100 : 2400;
+    const traceDur = isMobileBoot ? 480 : 550;
     const traceEnd = traceStart + traceDur;
     const tr = traceRef.current;
     let traceRunning = false;

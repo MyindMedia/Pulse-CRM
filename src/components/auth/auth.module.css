@@ -1343,11 +1343,11 @@
   --boot-form-delay: 1100ms;
   --boot-form-dur: 200ms;
   --boot-form-stagger: 40ms;
-  --boot-hero-line-delay: 1000ms;
+  --boot-hero-line-delay: 1730ms;
   --boot-hero-line-dur: 160ms;
-  --boot-hero-open-delay: 1160ms;
+  --boot-hero-open-delay: 1890ms;
   --boot-hero-open-dur: 260ms;
-  --boot-hero-shadow-delay: 1300ms;
+  --boot-hero-shadow-delay: 2030ms;
   --boot-hero-shadow-dur: 200ms;
   --boot-chrome-delay: 1180ms;
   --boot-chrome-dur: 220ms;
@@ -1356,7 +1356,7 @@
   --boot-headline-delay: 1340ms;
   --boot-headline-dur: 300ms;
   --boot-headline-stagger: 60ms;
-  --boot-hairline-delay: 1420ms;
+  --boot-hairline-delay: 2150ms;
   --boot-hairline-dur: 580ms;
 }
 

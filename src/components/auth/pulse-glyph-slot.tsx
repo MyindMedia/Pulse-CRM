@@ -104,7 +104,7 @@ export function PulseGlyphSlot({
   useEffect(() => {
     const root = document.documentElement;
     if (root.getAttribute("data-boot") !== "play") return;
-    const delay = window.innerWidth <= 860 ? 1200 : 1420;
+    const delay = window.innerWidth <= 860 ? 1850 : 2150;
     const timer = window.setTimeout(() => setHeroOpened(true), delay);
     const obs = new MutationObserver(() => {
       if (root.getAttribute("data-boot") !== "play") setHeroOpened(true);
