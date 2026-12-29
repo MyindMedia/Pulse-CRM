@@ -42,6 +42,20 @@ export function AuthShell({
   show3DGlyph?: boolean;
 }): React.JSX.Element {
   const { theme, toggle } = useTheme();
+  React.useEffect(() => {
+    const d = document.documentElement;
+    const syncBg = () => {
+      if (d.getAttribute("data-theme") === "light" || theme === "light") {
+        d.style.removeProperty("--studio-bg-url");
+      } else {
+        const bg = window.innerWidth >= 861 ? "/assets/studio-bg-desktop.webp" : "/assets/studio-bg-mobile.webp";
+        d.style.setProperty("--studio-bg-url", `url("${bg}")`);
+      }
+    };
+    syncBg();
+    window.addEventListener("resize", syncBg);
+    return () => window.removeEventListener("resize", syncBg);
+  }, [theme]);
   const [inviteOpen, setInviteOpen] = React.useState(Boolean(invitation));
 
   /* Pass 3b: live local-time clock in the hero. Empty string on the server so
@@ -165,12 +179,7 @@ export function AuthShell({
 
   return (
     <div className={cx("pulse-auth")} id="app" data-theme={theme}>
-      <div className={cx("studio-backdrop")} aria-hidden="true">
-        <picture>
-          <source media="(max-width: 860px)" srcSet="/assets/studio-bg-mobile.webp" />
-          <img src="/assets/studio-bg-desktop.webp" alt="" width={2560} height={1440} decoding="async" />
-        </picture>
-      </div>
+      <div className={cx("studio-backdrop")} data-studio-backdrop="" aria-hidden="true" />
 
       <header className={cx("topbar")}>
         <div className={cx("brand")}>

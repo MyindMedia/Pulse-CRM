@@ -97,6 +97,21 @@ export function PulseGlyphSlot({
 }: PulseGlyphSlotProps) {
   const [mount3D, setMount3D] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
+  const [heroOpened, setHeroOpened] = useState(() => {
+    if (typeof document === "undefined") return true;
+    return document.documentElement.getAttribute("data-boot") !== "play";
+  });
+  useEffect(() => {
+    const root = document.documentElement;
+    if (root.getAttribute("data-boot") !== "play") return;
+    const delay = window.innerWidth <= 860 ? 1200 : 1420;
+    const timer = window.setTimeout(() => setHeroOpened(true), delay);
+    const obs = new MutationObserver(() => {
+      if (root.getAttribute("data-boot") !== "play") setHeroOpened(true);
+    });
+    obs.observe(root, { attributes: true, attributeFilter: ["data-boot"] });
+    return () => { window.clearTimeout(timer); obs.disconnect(); };
+  }, []);
 
   const reducedSync = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   const shouldUseStatic = disable3D || reducedMotion || reducedSync;
@@ -145,12 +160,12 @@ export function PulseGlyphSlot({
       aria-hidden="true"
     >
       {/* Static poster always occupies the reserved slot first -> CLS = 0 */}
-      <div className={cx("glyph-poster-layer", sceneReady && !reducedMotion && "hidden")}>
+      <div className={cx("glyph-poster-layer", sceneReady && heroOpened && !shouldUseStatic && "hidden")}>
         <StaticGlyphPoster />
       </div>
 
       {mount3D && !shouldUseStatic && (
-        <div className={cx("glyph-canvas-layer", sceneReady && "ready")}>
+        <div className={cx("glyph-canvas-layer", sceneReady && heroOpened && "ready")}>
           <Suspense fallback={null}>
             <PulseGlyphScene
               parallaxRef={parallaxRef}

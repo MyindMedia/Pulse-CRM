@@ -292,11 +292,11 @@
 .brand > span:first-child { display: inline-flex; align-items: center; }
 .brand > span:first-child :global(.flex-col) { flex-direction: row; align-items: center; gap: 12px; }
 .brand > span:first-child :global(img) { max-height: 34px; width: auto; }
-.brand-logo-light { display: inline-flex; background: #141417; border-radius: 10px; padding: 7px 10px; }
+.brand-logo-light { display: inline-flex; background: transparent; padding: 0; }
 .brand-logo-light :global(img) { max-height: 30px; width: 112px; }
 .brand-sep, .top-label { display: none; }
 .brand :global(.flex-col > p) { color: var(--pulse-muted); white-space: nowrap; margin: 0; }
-.brand-logo-light :global(.flex-col > p) { color: #e8e6e0; }
+.brand-logo-light :global(.flex-col > p) { color: var(--pulse-muted); }
 
 /* ---------------------------------------------------------------------------
    Main stage & monolith card (solid, opaque, zero blur-filter-none)
@@ -1485,8 +1485,9 @@
 }
 
 @keyframes hud-line-draw {
-  from { opacity: 1; transform: scaleY(0); }
-  to { opacity: 1; transform: scaleY(1); }
+  0% { visibility: hidden; opacity: 0; transform: scaleY(0); }
+  1% { visibility: visible; opacity: 1; transform: scaleY(0); }
+  100% { visibility: visible; opacity: 1; transform: scaleY(1); }
 }
 
 @keyframes hud-line-split-left {
@@ -1502,13 +1503,15 @@
 }
 
 @keyframes hud-clip-open-card {
-  from { clip-path: inset(0 50% 0 50% round 20px); }
-  to { clip-path: inset(0 0 0 0 round 20px); }
+  0% { visibility: hidden; clip-path: inset(0 calc(50% + 1px) 0 calc(50% + 1px) round 20px); }
+  1% { visibility: visible; clip-path: inset(0 50% 0 50% round 20px); }
+  100% { visibility: visible; clip-path: inset(0 0 0 0 round 20px); }
 }
 
 @keyframes hud-clip-open-hero {
-  from { clip-path: inset(0 50% 0 50% round 18px); }
-  to { clip-path: inset(0 0 0 0 round 18px); }
+  0% { visibility: hidden; clip-path: inset(0 calc(50% + 1px) 0 calc(50% + 1px) round 18px); }
+  1% { visibility: visible; clip-path: inset(0 50% 0 50% round 18px); }
+  100% { visibility: visible; clip-path: inset(0 0 0 0 round 18px); }
 }
 
 @keyframes hud-fade-in {
@@ -1775,4 +1778,25 @@
   .divider { margin: 6px 0 !important; }
   .oauth-row { gap: 8px !important; }
   .oauth-row .secondary { min-height: 42px !important; padding: 0 8px !important; font-size: 12.5px !important; white-space: nowrap !important; }
+}
+
+/* UI Design Expert review fixes: pre-paint backdrop gate, zero stray hairline, clean 50%+1px clip */
+.studio-backdrop {
+  background-image: var(--studio-bg-url, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+:global(html[data-theme="light"]) .studio-backdrop { display: none !important; }
+.card-line, .hero-line { visibility: hidden; opacity: 0; transform: scaleY(0); }
+@keyframes hud-hairline-reveal {
+  0% { visibility: hidden; opacity: 0; }
+  1% { visibility: visible; opacity: 1; }
+  100% { visibility: visible; opacity: 1; }
+}
+:global(html[data-boot="play"]) .hero-hairline {
+  animation: hud-hairline-reveal var(--boot-hairline-dur) linear var(--boot-hairline-delay) both;
+}
+:global(html[data-boot="skip"]) .hero-hairline {
+  animation: none !important; visibility: visible !important; opacity: 1 !important;
 }

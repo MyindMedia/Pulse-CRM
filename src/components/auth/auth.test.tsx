@@ -461,7 +461,7 @@ describe("copy rules", () => {
 
   const authDir = path.join(process.cwd(), "src/components/auth");
   const extraFiles = [
-    "src/app/sign-in/[[...sign-in]]/page.tsx",
+    "src/app/sign-in/[[...sign-in]]/boot-script.ts",
     "src/app/sign-in/sso-callback/page.tsx",
   ].map((p) => path.join(process.cwd(), p));
   const files = [
@@ -508,8 +508,11 @@ describe("auth.module.css", () => {
 });
 describe("Monolith v3 HUD boot & glyph invariants", () => {
   it("embeds the pre-paint opt-in boot script on /sign-in with sessionStorage key", () => {
-    const pageSrc = fs.readFileSync(path.join(process.cwd(), "src/app/sign-in/[[...sign-in]]/page.tsx"), "utf8");
+    const pageSrc = fs.readFileSync(path.join(process.cwd(), "src/app/sign-in/[[...sign-in]]/boot-script.ts"), "utf8");
     expect(pageSrc).toContain("pulse-signin-boot");
+    expect(pageSrc).toContain("studio-bg-desktop.webp");
+    expect(pageSrc).toContain("studio-bg-mobile.webp");
+    expect(pageSrc).toContain("fetchpriority");
     expect(pageSrc).toContain('setAttribute("data-boot","play")');
     expect(pageSrc).toContain('setAttribute("data-boot","reduced")');
     expect(pageSrc).toContain("prefers-reduced-motion: reduce");
@@ -517,8 +520,9 @@ describe("Monolith v3 HUD boot & glyph invariants", () => {
 
   it("keeps AuthShell hero surface separated from the glyph for HUD clip opening", () => {
     const html = renderToStaticMarkup(<AuthShell><div>child</div></AuthShell>);
-    expect(html).toContain("studio-bg-desktop.webp");
-    expect(html).toContain("studio-bg-mobile.webp");
+    expect(html).toContain("studio-backdrop");
+    expect(html).not.toContain("studio-bg-desktop.webp");
+    expect(html).not.toContain("studio-bg-mobile.webp");
     expect(html).toContain("hero-surface");
     expect(html).toContain("hero-shadow");
     expect(html).toContain("hero-line-l");

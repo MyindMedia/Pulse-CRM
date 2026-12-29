@@ -39,6 +39,7 @@ import {
   TubeGeometry,
   Vector3,
   type BufferGeometry,
+  type ShadowMaterial,
   type Texture,
   type WebGLRenderer,
 } from "three";
@@ -177,6 +178,7 @@ const REST_POS_Y = 0.04;
 function GlyphRig({ parallaxRef, resting, onReady }: PulseGlyphSceneProps) {
   const groupRef = useRef<Group>(null);
   const traceGroupRef = useRef<Group>(null);
+  const shadowMatRef = useRef<ShadowMaterial>(null);
   const { gl, scene, invalidate } = useThree();
 
   const threeRef = useRef({ gl, scene });
@@ -261,11 +263,11 @@ function GlyphRig({ parallaxRef, resting, onReady }: PulseGlyphSceneProps) {
   const animState = useRef({
     startTime: 0,
     introDone: false,
-    curRotX: REST_ROT_X + 0.14,
-    curRotY: REST_ROT_Y - 0.18,
+    curRotX: REST_ROT_X,
+    curRotY: REST_ROT_Y,
     curPosX: 0,
-    curPosY: REST_POS_Y - 0.16,
-    curPosZ: 0.22,
+    curPosY: REST_POS_Y,
+    curPosZ: 0,
   });
 
   // Trigger invalidation when resting changes or pointer moves
@@ -297,35 +299,34 @@ function GlyphRig({ parallaxRef, resting, onReady }: PulseGlyphSceneProps) {
     const elapsedMs = now - animState.current.startTime;
     const dt = Math.min(rawDelta, 0.05);
 
-    // 1. One-time intro settle (0ms..950ms) + signal trace (1050ms..1750ms)
-    const introT = Math.min(1, elapsedMs / 920);
-    const easeOut = 1 - Math.pow(1 - introT, 3);
-
-    // Target pose: either pointer-driven (credentials step, desktop) or resting
+    // 1. Start at architectural rest pose (no early v2 settle tilt); parallax only when !resting
+    const isMobileNow = typeof window !== 'undefined' && window.innerWidth <= 860;
+    const bootPlay = typeof document !== 'undefined' && document.documentElement.getAttribute('data-boot') === 'play';
     const p = parallaxRef.current;
-    const parallaxActive = !resting && p.active && introT >= 0.85;
+    const parallaxActive = !resting && p.active;
     const targetRotY = parallaxActive ? REST_ROT_Y + p.nx * 0.16 : REST_ROT_Y;
     const targetRotX = parallaxActive ? REST_ROT_X - p.ny * 0.11 : REST_ROT_X;
     const targetPosX = parallaxActive ? -p.nx * 0.14 : 0;
     const targetPosY = parallaxActive ? REST_POS_Y + p.ny * 0.09 : REST_POS_Y;
-    const targetPosZ = introT < 1 ? 0.22 * (1 - easeOut) : 0;
-
-    // Smooth exponential damping (~400ms settle to rest)
+    const targetPosZ = 0;
     const lambda = resting ? 9.5 : 8.0;
     const k = 1 - Math.exp(-lambda * Math.max(dt, 0.016));
-
     const s = animState.current;
-    if (introT < 1) {
-      s.curRotX = REST_ROT_X + 0.14 * (1 - easeOut);
-      s.curRotY = REST_ROT_Y - 0.18 * (1 - easeOut);
-      s.curPosY = REST_POS_Y - 0.16 * (1 - easeOut);
-      s.curPosZ = targetPosZ;
-    } else {
-      s.curRotX += (targetRotX - s.curRotX) * k;
-      s.curRotY += (targetRotY - s.curRotY) * k;
-      s.curPosX += (targetPosX - s.curPosX) * k;
-      s.curPosY += (targetPosY - s.curPosY) * k;
-      s.curPosZ += (targetPosZ - s.curPosZ) * k;
+    s.curRotX += (targetRotX - s.curRotX) * k;
+    s.curRotY += (targetRotY - s.curRotY) * k;
+    s.curPosX += (targetPosX - s.curPosX) * k;
+    s.curPosY += (targetPosY - s.curPosY) * k;
+    s.curPosZ += (targetPosZ - s.curPosZ) * k;
+    // Contact shadow fades in only with the hero card (1300..1500ms desktop / 1080..1280ms mobile)
+    const sh = shadowMatRef.current;
+    if (sh) {
+      if (!bootPlay) {
+        sh.opacity = 0.52;
+      } else {
+        const shStart = isMobileNow ? 1080 : 1300;
+        const shT = Math.min(1, Math.max(0, (elapsedMs - shStart) / 200));
+        sh.opacity = 0.52 * shT;
+      }
     }
 
     g.rotation.set(s.curRotX, s.curRotY, 0);
@@ -364,7 +365,7 @@ function GlyphRig({ parallaxRef, resting, onReady }: PulseGlyphSceneProps) {
       Math.abs(s.curPosY - targetPosY) < 0.0005 &&
       Math.abs(s.curPosZ - targetPosZ) < 0.0005;
 
-    if (introT < 1 || traceRunning || !settled) {
+    if (traceRunning || !settled) {
       invalidate();
     }
   });
@@ -407,7 +408,7 @@ function GlyphRig({ parallaxRef, resting, onReady }: PulseGlyphSceneProps) {
       {/* Shadow-catcher plane on the matte charcoal hero slab */}
       <mesh position={[0.12, -0.10, -0.42]} receiveShadow>
         <planeGeometry args={[12, 8]} />
-        <shadowMaterial transparent opacity={0.52} color="#000000" />
+        <shadowMaterial ref={shadowMatRef} transparent opacity={0} color="#000000" />
       </mesh>
     </>
   );
