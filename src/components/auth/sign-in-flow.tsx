@@ -103,6 +103,33 @@ const COUNTRY_OPTIONS: Array<{ code: string; label: string }> = [
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
+/* Direction tracking for the step-change reveals (spec 6). Presentation only:
+   no logic, handlers, state, timers, or Clerk calls are touched. SignInView is
+   called directly as a plain function in the tests, so no hooks may be used
+   here; a module-level rank comparison drives the data-dir attribute instead
+   (the repo renders without StrictMode, so the render-phase mutation is not
+   double-invoked). */
+const STAGE_RANK: Record<SignInStage, number> = {
+  identifier: 0,
+  code: 1,
+  "second-factor": 2,
+  incomplete: 3,
+  error: 3,
+  approved: 3,
+  success: 3,
+};
+
+let lastStage: SignInStage | null = null;
+
+function stepDirection(stage: SignInStage): "forward" | "back" {
+  const direction =
+    lastStage === null || STAGE_RANK[stage] >= STAGE_RANK[lastStage]
+      ? "forward"
+      : "back";
+  lastStage = stage;
+  return direction;
+}
+
 /* ------------------------------------------------------------------ */
 /* Presentational view (no Clerk imports, testable in isolation)       */
 /* ------------------------------------------------------------------ */
@@ -152,9 +179,11 @@ export function SignInView(props: SignInViewProps) {
     onStartOver,
   } = props;
 
+  const stepDir = stepDirection(stage);
+
   if (stage === "identifier") {
     return (
-      <div>
+      <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
         <p className={cx("kicker", "mono")}>Pulse OS</p>
         <h2>Sign in</h2>
         <p className={cx("sub")}>Sign in to Pulse OS with a one-time code.</p>
@@ -184,6 +213,8 @@ export function SignInView(props: SignInViewProps) {
 
         {passwordMode ? (
           <form
+            key="password-form"
+            className={cx("password-swap")}
             onSubmit={(event) => {
               event.preventDefault();
               onSubmitPassword();
@@ -191,7 +222,7 @@ export function SignInView(props: SignInViewProps) {
             noValidate
           >
             {channel === "email" ? (
-              <div className={cx("field")}>
+              <div key="email-field" className={cx("field", "channel-swap")}>
                 <label htmlFor="pulse-signin-password-email">Email</label>
                 <input
                   id="pulse-signin-password-email"
@@ -205,7 +236,7 @@ export function SignInView(props: SignInViewProps) {
                 />
               </div>
             ) : (
-              <div className={cx("field")}>
+              <div key="phone-field" className={cx("field", "channel-swap")}>
                 <label htmlFor="pulse-signin-password-phone">Phone number</label>
                 <div className={cx("phone-row")}>
                   <select
@@ -245,9 +276,11 @@ export function SignInView(props: SignInViewProps) {
               />
             </div>
             {alert ? (
-              <p className={cx("alert")} role="alert">
-                {alert}
-              </p>
+              <div className={cx("error-slot")}>
+                <p className={cx("alert")} role="alert">
+                  {alert}
+                </p>
+              </div>
             ) : null}
             <button type="submit" className={cx("primary")} disabled={busy}>
               {busy ? "Signing in..." : "Sign in"}
@@ -260,6 +293,8 @@ export function SignInView(props: SignInViewProps) {
           </form>
         ) : (
         <form
+          key="code-form"
+          className={cx("password-swap")}
           onSubmit={(event) => {
             event.preventDefault();
             onSubmitIdentifier();
@@ -267,7 +302,7 @@ export function SignInView(props: SignInViewProps) {
           noValidate
         >
           {channel === "email" ? (
-            <div className={cx("field")}>
+            <div key="email-field" className={cx("field", "channel-swap")}>
               <label htmlFor="pulse-signin-email">Email</label>
               <input
                 id="pulse-signin-email"
@@ -281,7 +316,7 @@ export function SignInView(props: SignInViewProps) {
               />
             </div>
           ) : (
-            <div className={cx("field")}>
+            <div key="phone-field" className={cx("field", "channel-swap")}>
               <label htmlFor="pulse-signin-phone">Phone number</label>
               <div className={cx("phone-row")}>
                 <select
@@ -310,9 +345,11 @@ export function SignInView(props: SignInViewProps) {
           )}
 
           {alert ? (
-            <p className={cx("alert")} role="alert">
-              {alert}
-            </p>
+            <div className={cx("error-slot")}>
+              <p className={cx("alert")} role="alert">
+                {alert}
+              </p>
+            </div>
           ) : null}
 
           <button type="submit" className={cx("primary")} disabled={busy}>
@@ -360,7 +397,7 @@ export function SignInView(props: SignInViewProps) {
   if (stage === "code") {
     const isPhone = channel === "phone";
     return (
-      <div>
+      <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
         <p className={cx("kicker", "mono")}>Pulse OS</p>
         <h2>{isPhone ? "Check your phone" : "Check your email"}</h2>
         <p className={cx("sub")}>
@@ -383,9 +420,11 @@ export function SignInView(props: SignInViewProps) {
             error={otpError}
           />
           {alert ? (
-            <p className={cx("alert")} role="alert">
-              {alert}
-            </p>
+            <div className={cx("error-slot")}>
+              <p className={cx("alert")} role="alert">
+                {alert}
+              </p>
+            </div>
           ) : null}
           <button
             type="submit"
@@ -407,7 +446,7 @@ export function SignInView(props: SignInViewProps) {
           </button>
           <button
             type="button"
-            className={cx("link")}
+            className={cx("link", "resend-slot")}
             disabled={
               resendSecondsLeft > 0 ||
               busy ||
@@ -426,7 +465,7 @@ export function SignInView(props: SignInViewProps) {
   if (stage === "second-factor") {
     const isBackup = selectedFactor?.strategy === "backup_code";
     return (
-      <div>
+      <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
         <p className={cx("kicker", "mono")}>Pulse OS</p>
         <h2>One more step</h2>
         <p className={cx("sub")}>
@@ -481,9 +520,11 @@ export function SignInView(props: SignInViewProps) {
             />
           )}
           {secondError && isBackup ? (
-            <p className={cx("alert")} role="alert">
-              {secondError}
-            </p>
+            <div className={cx("error-slot")}>
+              <p className={cx("alert")} role="alert">
+                {secondError}
+              </p>
+            </div>
           ) : null}
           <button
             type="submit"
@@ -511,7 +552,7 @@ export function SignInView(props: SignInViewProps) {
           {selectedFactor && selectedFactor.strategy !== "backup_code" ? (
             <button
               type="button"
-              className={cx("link")}
+              className={cx("link", "resend-slot")}
               disabled={
                 resendSecondsLeft > 0 ||
                 busy ||
@@ -530,7 +571,7 @@ export function SignInView(props: SignInViewProps) {
 
   if (stage === "incomplete" || stage === "error") {
     return (
-      <div>
+      <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
         <p className={cx("kicker", "mono")}>Pulse OS</p>
         <h2>{stage === "error" ? "Sign-in problem" : "Almost there"}</h2>
         <p className={cx("sub")}>
@@ -540,9 +581,11 @@ export function SignInView(props: SignInViewProps) {
               "This sign-in needs another step we can't complete here.")}
         </p>
         {alert ? (
-          <p className={cx("alert")} role="alert">
-            {alert}
-          </p>
+          <div className={cx("error-slot")}>
+            <p className={cx("alert")} role="alert">
+              {alert}
+            </p>
+          </div>
         ) : null}
         <button type="button" className={cx("primary")} onClick={onStartOver}>
           Start over
@@ -557,7 +600,7 @@ export function SignInView(props: SignInViewProps) {
 
   // approved / success (identifier stage, e.g. password completion)
   return (
-    <div>
+    <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
       <p className={cx("kicker", "mono")}>Pulse OS</p>
       <h2>{stage === "success" ? "Welcome back" : "You're in"}</h2>
       <p className={cx("sub")}>

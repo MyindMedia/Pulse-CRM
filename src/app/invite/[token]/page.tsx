@@ -6,7 +6,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery, useAction } from "convex/react";
 import { useSignIn } from "@clerk/nextjs";
 import { api } from "@convex/_generated/api";
-import { PulseLogo } from "@/components/brand/pulse-logo";
+import { AuthShell } from "@/components/auth/auth-shell";
+import { cx } from "@/components/auth/styles";
 
 export default function InvitePage() {
   const params = useParams<{ token: string }>();
@@ -92,144 +93,154 @@ export default function InvitePage() {
   }
 
   return (
-    <div className="relative grid min-h-dvh place-items-center bg-ink p-6">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-50"
-        style={{
-          background:
-            "radial-gradient(60% 40% at 50% 28%, rgba(253,185,19,0.10), transparent 70%)",
-        }}
-      />
-      <div className="relative w-full max-w-sm text-center">
-        <PulseLogo size="md" asLink={false} />
+    <AuthShell invitation>
+      {token !== "" && invite === undefined && (
+        <div>
+          <p className={cx("kicker", "mono")}>Pulse OS</p>
+          <h2>Invitation</h2>
+          <p className={cx("sub")}>Loading your invitation&hellip;</p>
+        </div>
+      )}
 
-        {token !== "" && invite === undefined && (
-          <p className="mt-8 text-sm text-steel">Loading your invitation&hellip;</p>
-        )}
+      {(token === "" || (invite && invite.state !== "valid")) && (
+        <div>
+          <p className={cx("kicker", "mono")}>Pulse OS</p>
+          <h2>
+            {invite?.state === "accepted"
+              ? "Already claimed"
+              : invite?.state === "expired"
+                ? "Invitation expired"
+                : "Invalid invitation"}
+          </h2>
+          <p className={cx("sub")}>
+            {invite?.state === "accepted"
+              ? "This invitation has already been used. Sign in to continue."
+              : "This link is no longer valid. Ask your administrator to resend your invite."}
+          </p>
+          <Link href="/sign-in" className={cx("link")}>
+            Go to sign in
+          </Link>
+        </div>
+      )}
 
-        {(token === "" || (invite && invite.state !== "valid")) && (
-          <div className="mt-8 space-y-3">
-            <h1 className="font-grotesk text-2xl font-bold text-bone">
-              {invite?.state === "accepted"
-                ? "Already claimed"
-                : invite?.state === "expired"
-                  ? "Invitation expired"
-                  : "Invalid invitation"}
-            </h1>
-            <p className="text-sm text-steel">
-              {invite?.state === "accepted"
-                ? "This invitation has already been used. Sign in to continue."
-                : "This link is no longer valid. Ask your administrator to resend your invite."}
-            </p>
-            <Link
-              href="/sign-in"
-              className="inline-block text-sm font-medium text-gold hover:underline"
-            >
-              Go to sign in
-            </Link>
-          </div>
-        )}
+      {invite?.state === "valid" && (
+        <form onSubmit={submit}>
+          <p className={cx("kicker", "mono")}>Pulse OS</p>
+          <h2>Create your account</h2>
+          <p className={cx("sub")}>
+            Joining <strong>{invite.studioName}</strong> as{" "}
+            {(invite.role ?? "owner")
+              .split("_")
+              .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+              .join(" ")}
+            . You&apos;ve been invited to Pulse OS. Set a password to finish.
+          </p>
 
-        {invite?.state === "valid" && (
-          <form onSubmit={submit} className="mt-6 text-left">
-            <p className="mb-1 text-center text-sm text-steel">
-              Joining <b className="text-bone">{invite.studioName}</b> as{" "}
-              {(invite.role ?? "owner")
-                .split("_")
-                .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-                .join(" ")}
-            </p>
-            <h1 className="mb-1 text-center font-grotesk text-2xl font-bold text-bone">
-              Create your account
-            </h1>
-            <p className="mb-6 text-center text-sm text-steel">
-              You&apos;ve been invited to the Pulse beta. Set a password to finish.
-            </p>
-
-            <label className="mb-1.5 block text-xs font-semibold text-steel">Email</label>
-            <div className="mb-3.5 flex items-center justify-between rounded-[10px] border border-graphite/60 bg-[#0e0e12] px-3 py-3 text-sm text-steel/70">
-              <span>{invite.email}</span>
-              <span className="text-xs text-gold">locked</span>
+          <div className={cx("field")}>
+            <label className={cx("label")} htmlFor="invite-email">
+              Email
+            </label>
+            <div className={cx("password-wrap")}>
+              <input
+                id="invite-email"
+                className={cx("text-input")}
+                value={invite.email}
+                readOnly
+                disabled
+              />
+              <button type="button" disabled aria-hidden="true" tabIndex={-1}>
+                locked
+              </button>
             </div>
+          </div>
 
-            <label htmlFor="invite-name" className="mb-1.5 block text-xs font-semibold text-steel">Full name</label>
+          <div className={cx("field")}>
+            <label className={cx("label")} htmlFor="invite-name">
+              Full name
+            </label>
             <input
               id="invite-name"
+              className={cx("text-input")}
               value={name}
               onChange={(e) => setNameOverride(e.target.value)}
               placeholder="Jordan Rivera"
-              className="mb-3.5 w-full rounded-[10px] border border-graphite/60 bg-[#0a0a0d] px-3 py-3 text-sm text-bone outline-none focus:border-gold"
             />
+          </div>
 
-            <label htmlFor="invite-phone" className="mb-1.5 block text-xs font-semibold text-steel">Cell phone</label>
+          <div className={cx("field")}>
+            <label className={cx("label")} htmlFor="invite-phone">
+              Cell phone
+            </label>
             <input
               id="invite-phone"
+              className={cx("text-input")}
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               value={phone}
               onChange={(e) => setPhoneOverride(e.target.value)}
               placeholder="(404) 555-0134"
-              className="mb-1 w-full rounded-[10px] border border-graphite/60 bg-[#0a0a0d] px-3 py-3 text-sm text-bone outline-none focus:border-gold"
             />
-            <p className="mb-3.5 text-[11px] text-steel/70">
+            <p className={cx("note")}>
               Your studio keeps this on file for scheduling and text updates.
             </p>
+          </div>
 
-            <label htmlFor="invite-password" className="mb-1.5 block text-xs font-semibold text-steel">Password</label>
-            <div className="mb-1 flex items-center rounded-[10px] border border-graphite/60 bg-[#0a0a0d] focus-within:border-gold">
+          <div className={cx("field")}>
+            <label className={cx("label")} htmlFor="invite-password">
+              Password
+            </label>
+            <div className={cx("password-wrap")}>
               <input
                 id="invite-password"
+                className={cx("text-input")}
                 type={show ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 8 characters"
-                className="w-full bg-transparent px-3 py-3 text-sm text-bone outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShow((s) => !s)}
                 aria-label={show ? "Hide password" : "Show password"}
                 aria-controls="invite-password"
-                className="px-3 text-steel/70"
               >
                 {show ? "hide" : "show"}
               </button>
             </div>
-
-            <p className="mt-1.5 text-[11px] text-steel/70">
-              At least 8 characters. Avoid common or reused passwords - use a few words or a passphrase.
+            <p className={cx("note")}>
+              At least 8 characters. Avoid common or reused passwords - use a few words or a
+              passphrase.
             </p>
+          </div>
 
-            {err && <p className="mt-3 text-sm text-critical">{err}</p>}
+          <div className={cx("error-slot")} role="alert">
+            {err && <p className={cx("alert")}>{err}</p>}
+          </div>
 
-            <button
-              type="submit"
-              disabled={busy || password.length < 8 || name.trim().length < 2 || phoneDigits < 10}
-              className="mt-4 w-full rounded-[11px] bg-gold py-3.5 text-sm font-extrabold text-gold-ink disabled:opacity-50"
-            >
-              {busy ? "Creating account..." : "Create account & enter Pulse"}
-            </button>
+          <button
+            type="submit"
+            className={cx("primary")}
+            disabled={busy || password.length < 8 || name.trim().length < 2 || phoneDigits < 10}
+          >
+            {busy ? "Creating account..." : "Create account & enter Pulse"}
+          </button>
 
-            <p className="mt-5 text-center text-[11px] leading-relaxed text-steel/70">
-              By continuing you agree to the{" "}
-              <Link href="/legal" className="text-steel">
-                Terms
-              </Link>{" "}
-              &amp;{" "}
-              <Link href="/legal" className="text-steel">
-                Privacy Policy
-              </Link>
-              .
-            </p>
-            <p className="mt-4 text-center text-[10.5px] tracking-wide text-steel/70">
-              Secured by Pulse &middot; powered by Clerk
-            </p>
-            <div id="clerk-captcha" />
-          </form>
-        )}
-      </div>
-    </div>
+          <p className={cx("note")}>
+            By continuing you agree to the{" "}
+            <Link href="/legal" className={cx("link")}>
+              Terms
+            </Link>{" "}
+            &amp;{" "}
+            <Link href="/legal" className={cx("link")}>
+              Privacy Policy
+            </Link>
+            .
+          </p>
+          <p className={cx("note")}>Secured by Pulse &middot; powered by Clerk</p>
+          <div id="clerk-captcha" />
+        </form>
+      )}
+    </AuthShell>
   );
 }

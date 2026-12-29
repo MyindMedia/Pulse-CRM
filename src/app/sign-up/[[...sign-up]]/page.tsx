@@ -1,44 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import { PulseLogo } from "@/components/brand/pulse-logo";
+import { AuthShell } from "@/components/auth/auth-shell";
+import { cx } from "@/components/auth/styles";
 
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 /* New studio owners accept their agency invite and set a password here.
-   Open sign-up is disabled - Pulse is invite-only during private beta. */
+   Open sign-up is disabled - Pulse is invite-only. */
 export default function SignUpPage() {
   return (
-    <div className="relative grid min-h-dvh place-items-center bg-ink p-6">
-      {/* Aurora backdrop - matches /sign-in so the invite explainer sits on
-          the same luminous surface. */}
-      <div aria-hidden className="app-bloom" />
-      <div className="relative flex w-full max-w-md flex-col items-center gap-6">
-        <PulseLogo size="lg" asLink={false} />
-        {CLERK_ENABLED ? (
-          <div className="space-y-3 text-center">
-            <p className="overline">Pulse · private beta</p>
-            <h1 className="font-grotesk text-2xl font-bold text-bone">Invitation required</h1>
-            <p className="text-sm text-steel">Pulse is in private beta. New studios join from an emailed invitation. If you have one, open the link in that email.</p>
-            <Link href="/sign-in" className="inline-block text-sm font-medium text-gold hover:underline">Already have an account? Sign in</Link>
-          </div>
-        ) : (
-          <div className="space-y-3 text-center">
-            <p className="overline">Pulse · demo mode</p>
-            <h1 className="font-grotesk text-2xl font-bold text-bone">No sign-up required</h1>
-            <p className="text-sm text-steel">
-              Clerk is not configured. Add your Clerk keys to enable studio accounts - see
-              CLERK-SETUP.md.
-            </p>
-            <Link
-              href="/dashboard"
-              className="inline-block text-sm font-medium text-gold hover:underline"
-            >
-              Continue to the dashboard
-            </Link>
-          </div>
-        )}
-      </div>
-    </div>
+    <AuthShell invitation>
+      {CLERK_ENABLED ? (
+        <div>
+          <p className={cx("kicker", "mono")}>Pulse OS</p>
+          <h2>Invitation required</h2>
+          <p className={cx("sub")}>
+            New studios join from an emailed invitation. If you have one, open the link in that
+            email.
+          </p>
+          <Link href="/sign-in" className={cx("link")}>
+            Already have an account? Sign in
+          </Link>
+        </div>
+      ) : (
+        <div>
+          <p className={cx("kicker", "mono")}>Pulse · demo mode</p>
+          <h2>No sign-up required</h2>
+          <p className={cx("sub")}>
+            Clerk is not configured. Add your Clerk keys to enable studio accounts - see
+            CLERK-SETUP.md.
+          </p>
+          <Link href="/dashboard" className={cx("primary")}>
+            Continue to the dashboard
+          </Link>
+        </div>
+      )}
+    </AuthShell>
   );
 }
