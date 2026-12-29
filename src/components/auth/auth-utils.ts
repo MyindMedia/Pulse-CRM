@@ -20,7 +20,6 @@ export function safeRedirect(
   if (trimmed === "") return DEFAULT_DESTINATION;
 
   // Reject control characters, whitespace tricks, raw and encoded backslashes.
-  // eslint-disable-next-line no-control-regex
   if (/[\\\u0000-\u001f\u007f]/.test(trimmed)) return DEFAULT_DESTINATION;
   if (/%5c/i.test(trimmed)) return DEFAULT_DESTINATION;
 

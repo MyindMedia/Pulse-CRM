@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSignIn } from "@clerk/nextjs";
+import { flushSync } from "react-dom";
+import { useAuth, useSignIn } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
 import { cx } from "./styles";
 import { OtpInput, normalizeOtp, type OtpPhase } from "./otp-input";
 import {
@@ -349,7 +351,7 @@ export function SignInView(props: SignInViewProps) {
 
         <p className={cx("note")}>
           Use the same account on Pulse OS and the Pulse app. New to Pulse OS? Open the
-          invitation from your studio.
+          invitation from your studio or start a 14-day free trial.
         </p>
       </div>
     );
@@ -547,7 +549,7 @@ export function SignInView(props: SignInViewProps) {
         </button>
         <p className={cx("note")}>
           Use the same account on Pulse OS and the Pulse app. New to Pulse OS? Open the
-          invitation from your studio.
+          invitation from your studio or start a 14-day free trial.
         </p>
       </div>
     );
@@ -604,9 +606,11 @@ interface RawFactor {
 function toSecondFactorOptions(raw: RawFactor[] | null | undefined): SecondFactorOption[] {
   const factors = Array.isArray(raw) ? raw : [];
   const mapped: SecondFactorOption[] = [];
+  const smsEnabled = isSmsEnabled();
   for (const factor of factors) {
     const strategy = factor.strategy as SecondFactorStrategy | undefined;
     if (!strategy || !SECOND_FACTOR_ORDER.includes(strategy)) continue;
+    if (strategy === "phone_code" && !smsEnabled) continue;
     mapped.push({
       strategy,
       label: SECOND_FACTOR_LABELS[strategy],
@@ -620,6 +624,26 @@ function toSecondFactorOptions(raw: RawFactor[] | null | undefined): SecondFacto
   return mapped;
 }
 
+function toClerkError(value: unknown): ClerkError | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  return {
+    code: typeof record.code === "string" ? record.code : undefined,
+    message: typeof record.message === "string" ? record.message : undefined,
+    status: typeof record.status === "number" ? record.status : undefined,
+  };
+}
+
+function firstHookError(errors: unknown): ClerkError | null {
+  if (!errors || typeof errors !== "object") return null;
+  const { global, raw } = errors as { global?: unknown; raw?: unknown };
+  const parsed = Array.isArray(global) ? toClerkError(global[0]) : null;
+  const original = Array.isArray(raw) ? toClerkError(raw[0]) : null;
+  if (parsed?.code) return parsed;
+  if (original?.code) return original;
+  return parsed ?? original;
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -629,7 +653,44 @@ function prefersReducedMotion(): boolean {
 }
 
 export function CustomSignIn() {
-  const { signIn, errors, fetchStatus } = useSignIn();
+  const { isLoaded, isSignedIn } = useAuth();
+  const router = useRouter();
+  // Preserve the success animation when this page itself completes sign-in.
+  const [completedHere, setCompletedHere] = useState(false);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || completedHere) return;
+    const params = new URLSearchParams(window.location.search);
+    router.replace(
+      safeRedirect(params.get("redirect_url"), window.location.origin),
+    );
+  }, [isLoaded, isSignedIn, completedHere, router]);
+
+  const redirecting = !isLoaded || (Boolean(isSignedIn) && !completedHere);
+  return (
+    <>
+      {redirecting ? (
+        <div role="status">
+          <p className={cx("kicker", "mono")}>Pulse OS</p>
+          <h2>Sign in</h2>
+          <p className={cx("sub")}>
+            {isLoaded ? "Redirecting to your workspace..." : "Loading sign-in..."}
+          </p>
+        </div>
+      ) : null}
+      {isLoaded && (!isSignedIn || completedHere) ? (
+        <SignInController onCompleting={setCompletedHere} />
+      ) : null}
+    </>
+  );
+}
+
+function SignInController({
+  onCompleting,
+}: {
+  onCompleting: (value: boolean) => void;
+}) {
+  const { signIn, errors } = useSignIn();
 
   const [state, setState] = useState<SignInViewState>(() => ({
     stage: "identifier",
@@ -667,11 +728,22 @@ export function CustomSignIn() {
   const generationRef = useRef(0);
   const activeFactorStrategyRef = useRef<"email_code" | "phone_code">("email_code");
   const stateRef = useRef(state);
-  stateRef.current = state;
+  const updateState = useCallback(
+    (update: (prev: SignInViewState) => SignInViewState) => {
+      const next = update(stateRef.current);
+      if (next === stateRef.current) return;
+      stateRef.current = next;
+      setState(next);
+    },
+    [],
+  );
 
-  const patch = useCallback((changes: Partial<SignInViewState>) => {
-    setState((prev) => ({ ...prev, ...changes }));
-  }, []);
+  const patch = useCallback(
+    (changes: Partial<SignInViewState>) => {
+      updateState((prev) => ({ ...prev, ...changes }));
+    },
+    [updateState],
+  );
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const timer = setTimeout(() => {
@@ -698,7 +770,7 @@ export function CustomSignIn() {
     const params = new URLSearchParams(window.location.search);
     const redirect = safeRedirect(params.get("redirect_url"), window.location.origin);
     const studio = params.get("studio");
-    setState((prev) => ({ ...prev, destination: redirect, studio: studio }));
+    patch({ destination: redirect, studio: studio });
     if (params.get("step") === "verify") {
       // The SSO callback sent us back to finish verification; the effect
       // below picks up needs_second_factor / needs_client_trust.
@@ -714,7 +786,7 @@ export function CustomSignIn() {
       if (countdownRef.current) clearInterval(countdownRef.current);
       const tick = () => {
         const left = Math.max(0, Math.ceil(((resendDeadlineRef.current.get(identifier) ?? 0) - Date.now()) / 1000));
-        setState((prev) =>
+        updateState((prev) =>
           prev.identifier === identifier && prev.resendSecondsLeft !== left
             ? { ...prev, resendSecondsLeft: left }
             : prev,
@@ -727,7 +799,7 @@ export function CustomSignIn() {
       tick();
       countdownRef.current = setInterval(tick, 1000);
     },
-    [],
+    [updateState],
   );
 
   const beginCooldown = useCallback(
@@ -752,375 +824,9 @@ export function CustomSignIn() {
         patch({ resendSecondsLeft: 0 });
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.stage]);
+  }, [state.stage, state.identifier, patch]);
 
   /* ---------------- identifier stage ---------------- */
-
-  const submitIdentifier = useCallback(async () => {
-    if (!signIn) return;
-    const current = stateRef.current;
-    let identifier: string;
-    if (current.channel === "email") {
-      const email = current.emailDraft.trim();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        patch({ alert: "Enter a valid email address." });
-        return;
-      }
-      identifier = email;
-    } else {
-      const phone = normalizePhone(current.phoneDraft, current.countryCode);
-      if (!phone) {
-        patch({ alert: "Enter a valid phone number." });
-        return;
-      }
-      identifier = phone;
-    }
-
-    // Preserve the resend cooldown: if a code was already sent to this
-    // identifier and its deadline is still active, do not send another.
-    const deadline = resendDeadlineRef.current.get(identifier);
-    if (deadline && deadline > Date.now()) {
-      if (activeCodeAttemptRef.current === identifier) {
-        patch({ busy: false, alert: undefined, stage: "code" });
-        return;
-      }
-      const secondsLeft = Math.ceil((deadline - Date.now()) / 1000);
-      patch({
-        busy: false,
-        identifier,
-        resendSecondsLeft: secondsLeft,
-        alert: `A code was already sent. Try again in ${secondsLeft}s.`,
-      });
-      startCountdown(identifier);
-      return;
-    }
-
-    patch({ busy: true, alert: undefined });
-    const generation = ++generationRef.current;
-    try {
-      const { error } = await signIn.create({ identifier });
-      if (!mountedRef.current || generation !== generationRef.current) return;
-      if (error) {
-        patch({ busy: false, alert: authErrorCopy(classifyAuthError(error as ClerkError)) });
-        return;
-      }
-      await advanceAfterCreate(identifier, current.channel, generation);
-    } catch {
-      if (!mountedRef.current || generation !== generationRef.current) return;
-      patch({ busy: false, alert: authErrorCopy("network") });
-    }
-  }, [signIn, patch]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const advanceAfterCreate = useCallback(
-    async (identifier: string, channel: SignInChannel, generation: number) => {
-      if (!signIn) return;
-      const status = signIn.status;
-      if (status === "needs_first_factor") {
-        const factor = pickFirstFactor(signIn.supportedFirstFactors as RawFactor[] | null, channel, identifier);
-        if (!factor) {
-          // Never fall back to a different channel here; offer the email
-          // identifier view instead when the text could not start.
-          if (channel === "phone") {
-            patch({
-              stage: "identifier",
-              channel: "email",
-              busy: false,
-              alert:
-                "We couldn't send a text to this number. Use your email to get a code instead.",
-            });
-            return;
-          }
-          patch({
-            stage: "incomplete",
-            busy: false,
-            incompleteMessage:
-              "We couldn't start a code sign-in for this account. Use an invitation link from your studio, or try password sign-in.",
-          });
-          return;
-        }
-        await sendFactorCode(factor, identifier, channel, generation);
-        return;
-      }
-      if (status === "needs_second_factor" || status === "needs_client_trust") {
-        enterSecondFactor();
-        return;
-      }
-      if (status === "complete") {
-        await finalizeSignIn();
-        return;
-      }
-      patch({
-        stage: "incomplete",
-        busy: false,
-        incompleteMessage:
-          "This sign-in needs a step we can't complete here. Start over, or open the invitation from your studio.",
-      });
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [signIn, patch],
-  );
-
-  const sendFactorCode = useCallback(
-    async (factor: RawFactor, identifier: string, channel: SignInChannel, generation: number) => {
-      if (!signIn) return;
-      patch({ busy: true, alert: undefined, identifier });
-      activeFactorStrategyRef.current =
-        factor.strategy === "phone_code" ? "phone_code" : "email_code";
-      try {
-        let error: ClerkError | null = null;
-        if (factor.strategy === "email_code" && factor.emailAddressId) {
-          ({ error } = await signIn.emailCode.sendCode({ emailAddressId: factor.emailAddressId }));
-        } else if (factor.strategy === "phone_code" && factor.phoneNumberId) {
-          ({ error } = await signIn.phoneCode.sendCode({
-            phoneNumberId: factor.phoneNumberId,
-            channel: "sms",
-          }));
-        } else {
-          error = { code: "unsupported_factor" };
-        }
-        if (!mountedRef.current || generation !== generationRef.current) return;
-        if (error) {
-          const kind = classifyAuthError(error);
-          // Any SMS send failure except rate limiting falls back to email.
-          if (channel === "phone" && kind !== "rate") {
-            patch({
-              busy: false,
-              channel: "email",
-              stage: "identifier",
-              alert:
-                "We couldn't send a text to this number. Use your email to get a code instead.",
-            });
-            return;
-          }
-          patch({ busy: false, alert: authErrorCopy(kind) });
-          return;
-        }
-        activeCodeAttemptRef.current = identifier;
-        beginCooldown(identifier);
-        patch({
-          busy: false,
-          stage: "code",
-          otpValue: "",
-          otpPhase: "entering",
-          otpError: undefined,
-          otpMessage: undefined,
-          alert: undefined,
-        });
-      } catch {
-        if (!mountedRef.current || generation !== generationRef.current) return;
-        patch({ busy: false, alert: authErrorCopy("network") });
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [signIn, patch, beginCooldown],
-  );
-
-  /* ---------------- OTP verification ---------------- */
-
-  const verifyOtp = useCallback(
-    async (code: string) => {
-      if (!signIn || verifyLockRef.current) return;
-      verifyLockRef.current = true;
-      const generation = ++generationRef.current;
-      patch({ otpPhase: "verifying", otpError: undefined, alert: undefined });
-      try {
-        const { error } =
-          activeFactorStrategyRef.current === "phone_code"
-            ? await signIn.phoneCode.verifyCode({ code })
-            : await signIn.emailCode.verifyCode({ code });
-        if (!mountedRef.current || generation !== generationRef.current) {
-          verifyLockRef.current = false;
-          return;
-        }
-        verifyLockRef.current = false;
-        await handleVerifyResult(error as ClerkError | null, generation);
-      } catch {
-        verifyLockRef.current = false;
-        if (!mountedRef.current || generation !== generationRef.current) return;
-        patch({ otpPhase: "network", otpError: authErrorCopy("network") });
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [signIn, patch],
-  );
-
-  const handleVerifyResult = useCallback(
-    async (error: ClerkError | null, generation: number) => {
-      if (!signIn) return;
-      if (error) {
-        const kind = classifyAuthError(error);
-        if (kind === "wrong") {
-          patch({ otpPhase: "rejected", otpError: authErrorCopy("wrong") });
-          const delay = prefersReducedMotion() ? 0 : 320;
-          schedule(() => {
-            if (generation !== generationRef.current) return;
-            patch({ otpValue: "", otpPhase: "entering", otpError: undefined });
-          }, delay);
-          return;
-        }
-        if (kind === "expired") {
-          patch({ otpValue: "", otpPhase: "entering", otpError: authErrorCopy("expired") });
-          return;
-        }
-        if (kind === "network") {
-          // Preserve the digits so the user can retry the same code.
-          patch({ otpPhase: "network", otpError: authErrorCopy("network") });
-          return;
-        }
-        patch({ otpPhase: "entering", otpError: authErrorCopy(kind) });
-        return;
-      }
-
-      const status = signIn.status;
-      if (status === "needs_second_factor" || status === "needs_client_trust") {
-        enterSecondFactor();
-        return;
-      }
-      if (status === "complete") {
-        await finalizeSignIn();
-        return;
-      }
-      patch({
-        stage: "incomplete",
-        incompleteMessage:
-          "This sign-in needs a step we can't complete here. Start over, or open the invitation from your studio.",
-      });
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [signIn, patch, schedule],
-  );
-
-  /* ---------------- second factor ---------------- */
-
-  const enterSecondFactor = useCallback(() => {
-    if (!signIn) return;
-    const options = toSecondFactorOptions(
-      signIn.supportedSecondFactors as RawFactor[] | null,
-    );
-    if (options.length === 0) {
-      patch({
-        stage: "incomplete",
-        busy: false,
-        incompleteMessage:
-          "This account needs a verification method we can't offer here. Start over, or contact your studio.",
-      });
-      return;
-    }
-    const preferred = options[0];
-    patch({
-      stage: "second-factor",
-      busy: false,
-      secondFactors: options,
-      selectedFactor: preferred,
-      secondValue: "",
-      secondPhase: "entering",
-      secondError: undefined,
-      resendSecondsLeft: 0,
-    });
-    // Email and SMS factors need a fresh code sent before verifying.
-    if (preferred.strategy === "email_code" || preferred.strategy === "phone_code") {
-      void sendSecondFactorCode(preferred);
-    }
-  }, [signIn, patch]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const sendSecondFactorCode = useCallback(
-    async (factor: SecondFactorOption) => {
-      if (!signIn) return;
-      const generation = ++generationRef.current;
-      patch({ busy: true, secondError: undefined });
-      try {
-        let error: ClerkError | null = null;
-        if (factor.strategy === "email_code") {
-          ({ error } = await signIn.mfa.sendEmailCode());
-        } else if (factor.strategy === "phone_code") {
-          ({ error } = await signIn.mfa.sendPhoneCode());
-        } else {
-          error = { code: "unsupported_factor" };
-        }
-        if (!mountedRef.current || generation !== generationRef.current) return;
-        if (error) {
-          patch({ busy: false, secondError: authErrorCopy(classifyAuthError(error)) });
-          return;
-        }
-        patch({ busy: false, secondPhase: "entering" });
-      } catch {
-        if (!mountedRef.current || generation !== generationRef.current) return;
-        patch({ busy: false, secondError: authErrorCopy("network") });
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [signIn, patch],
-  );
-
-  const verifySecond = useCallback(async (code?: string) => {
-    if (!signIn || verifyLockRef.current) return;
-    const factor = stateRef.current.selectedFactor;
-    if (!factor) return;
-    // Prefer the freshly typed code; stateRef may lag behind an async patch.
-    const value = (code ?? stateRef.current.secondValue).trim();
-    if (value === "") return;
-    verifyLockRef.current = true;
-    const generation = ++generationRef.current;
-    patch({ busy: true, secondError: undefined });
-    try {
-      let error: ClerkError | null = null;
-      if (factor.strategy === "email_code") {
-        ({ error } = await signIn.mfa.verifyEmailCode({ code: value }));
-      } else if (factor.strategy === "phone_code") {
-        ({ error } = await signIn.mfa.verifyPhoneCode({ code: value }));
-      } else if (factor.strategy === "totp") {
-        ({ error } = await signIn.mfa.verifyTOTP({ code: value }));
-      } else if (factor.strategy === "backup_code") {
-        ({ error } = await signIn.mfa.verifyBackupCode({ code: value }));
-      } else {
-        error = { code: "unsupported_factor" };
-      }
-      if (!mountedRef.current || generation !== generationRef.current) {
-        verifyLockRef.current = false;
-        return;
-      }
-      verifyLockRef.current = false;
-      if (error) {
-        const kind = classifyAuthError(error);
-        const secondErrorCopy = authErrorCopy(kind);
-        if (kind === "wrong") {
-          // Shake the second-factor code before clearing it.
-          patch({ busy: false, secondPhase: "rejected", secondError: secondErrorCopy });
-          const delay = prefersReducedMotion() ? 0 : 320;
-          schedule(() => {
-            if (generation !== generationRef.current) return;
-            patch({ secondValue: "", secondPhase: "entering", secondError: undefined });
-          }, delay);
-          return;
-        }
-        patch({
-          busy: false,
-          secondValue: "",
-          secondPhase: "entering",
-          secondError: secondErrorCopy,
-        });
-        return;
-      }
-      const status = signIn.status;
-      if (status === "complete") {
-        await finalizeSignIn();
-        return;
-      }
-      patch({
-        busy: false,
-        stage: "incomplete",
-        incompleteMessage:
-          "This sign-in needs a step we can't complete here. Start over, or open the invitation from your studio.",
-      });
-    } catch {
-      verifyLockRef.current = false;
-      if (!mountedRef.current || generation !== generationRef.current) return;
-      patch({ busy: false, secondError: authErrorCopy("network") });
-    }
-  }, [signIn, patch]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /* ---------------- finalize ---------------- */
 
   const finalizeSignIn = useCallback(async () => {
     if (!signIn || finalizeLockRef.current) return;
@@ -1135,6 +841,7 @@ export function CustomSignIn() {
       return;
     }
     finalizeLockRef.current = true;
+    flushSync(() => onCompleting(true));
     const generation = ++generationRef.current;
     // Keep the mounted OTP view so the approval animation can play inside
     // it; only the identifier (password) path swaps to a dedicated stage.
@@ -1220,7 +927,366 @@ export function CustomSignIn() {
             },
       );
     }
-  }, [signIn, patch, schedule]);
+  }, [signIn, patch, schedule, onCompleting]);
+
+  const sendFactorCode = useCallback(
+    async (factor: RawFactor, identifier: string, channel: SignInChannel, generation: number) => {
+      if (!signIn) return;
+      patch({ busy: true, alert: undefined, identifier });
+      activeFactorStrategyRef.current =
+        factor.strategy === "phone_code" ? "phone_code" : "email_code";
+      try {
+        let error: ClerkError | null = null;
+        if (factor.strategy === "email_code" && factor.emailAddressId) {
+          ({ error } = await signIn.emailCode.sendCode({ emailAddressId: factor.emailAddressId }));
+        } else if (factor.strategy === "phone_code" && factor.phoneNumberId) {
+          ({ error } = await signIn.phoneCode.sendCode({
+            phoneNumberId: factor.phoneNumberId,
+            channel: "sms",
+          }));
+        } else {
+          error = { code: "unsupported_factor" };
+        }
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        if (error) {
+          const kind = classifyAuthError(error);
+          // Any SMS send failure except rate limiting falls back to email.
+          if (channel === "phone" && kind !== "rate") {
+            patch({
+              busy: false,
+              channel: "email",
+              stage: "identifier",
+              alert:
+                "We couldn't send a text to this number. Use your email to get a code instead.",
+            });
+            return;
+          }
+          patch({ busy: false, alert: authErrorCopy(kind) });
+          return;
+        }
+        activeCodeAttemptRef.current = identifier;
+        beginCooldown(identifier);
+        patch({
+          busy: false,
+          stage: "code",
+          otpValue: "",
+          otpPhase: "entering",
+          otpError: undefined,
+          otpMessage: undefined,
+          alert: undefined,
+        });
+      } catch {
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        patch({ busy: false, alert: authErrorCopy("network") });
+      }
+    },
+    [signIn, patch, beginCooldown],
+  );
+
+  const sendSecondFactorCode = useCallback(
+    async (factor: SecondFactorOption) => {
+      if (!signIn) return;
+      const generation = ++generationRef.current;
+      patch({ busy: true, secondError: undefined });
+      try {
+        let error: ClerkError | null = null;
+        if (factor.strategy === "email_code") {
+          ({ error } = await signIn.mfa.sendEmailCode());
+        } else if (factor.strategy === "phone_code" && isSmsEnabled()) {
+          ({ error } = await signIn.mfa.sendPhoneCode());
+        } else {
+          error = { code: "unsupported_factor" };
+        }
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        if (error) {
+          patch({ busy: false, secondError: authErrorCopy(classifyAuthError(error)) });
+          return;
+        }
+        patch({ busy: false, secondPhase: "entering" });
+      } catch {
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        patch({ busy: false, secondError: authErrorCopy("network") });
+      }
+    },
+    [signIn, patch],
+  );
+
+  const enterSecondFactor = useCallback(() => {
+    if (!signIn) return;
+    const options = toSecondFactorOptions(
+      signIn.supportedSecondFactors as RawFactor[] | null,
+    );
+    if (options.length === 0) {
+      patch({
+        stage: "incomplete",
+        busy: false,
+        incompleteMessage: (
+          Array.isArray(signIn.supportedSecondFactors) &&
+          signIn.supportedSecondFactors.some((factor) => factor.strategy === "phone_code") &&
+          !isSmsEnabled()
+        )
+          ? "Text message verification is not available. Use another verification method, or contact your studio."
+          : "This account needs a verification method we can't offer here. Start over, or contact your studio.",
+      });
+      return;
+    }
+    const preferred = options[0];
+    patch({
+      stage: "second-factor",
+      busy: false,
+      secondFactors: options,
+      selectedFactor: preferred,
+      secondValue: "",
+      secondPhase: "entering",
+      secondError: undefined,
+      resendSecondsLeft: 0,
+    });
+    // Email and SMS factors need a fresh code sent before verifying.
+    if (preferred.strategy === "email_code" || preferred.strategy === "phone_code") {
+      void sendSecondFactorCode(preferred);
+    }
+  }, [signIn, patch, sendSecondFactorCode]);
+
+  const handleVerifyResult = useCallback(
+    async (error: ClerkError | null, generation: number) => {
+      if (!signIn) return;
+      if (error) {
+        const kind = classifyAuthError(error);
+        if (kind === "wrong") {
+          patch({ otpPhase: "rejected", otpError: authErrorCopy("wrong") });
+          const delay = prefersReducedMotion() ? 0 : 320;
+          schedule(() => {
+            if (generation !== generationRef.current) return;
+            patch({ otpValue: "", otpPhase: "entering" });
+          }, delay);
+          return;
+        }
+        if (kind === "expired") {
+          patch({ otpValue: "", otpPhase: "entering", otpError: authErrorCopy("expired") });
+          return;
+        }
+        if (kind === "network") {
+          // Preserve the digits so the user can retry the same code.
+          patch({ otpPhase: "network", otpError: authErrorCopy("network") });
+          return;
+        }
+        patch({ otpPhase: "entering", otpError: authErrorCopy(kind) });
+        return;
+      }
+
+      const status = signIn.status;
+      if (status === "needs_second_factor" || status === "needs_client_trust") {
+        enterSecondFactor();
+        return;
+      }
+      if (status === "complete") {
+        await finalizeSignIn();
+        return;
+      }
+      patch({
+        stage: "incomplete",
+        incompleteMessage:
+          "This sign-in needs a step we can't complete here. Start over, or open the invitation from your studio.",
+      });
+    },
+    [signIn, patch, schedule, enterSecondFactor, finalizeSignIn],
+  );
+
+  const advanceAfterCreate = useCallback(
+    async (identifier: string, channel: SignInChannel, generation: number) => {
+      if (!signIn) return;
+      const status = signIn.status;
+      if (status === "needs_first_factor") {
+        const factor = pickFirstFactor(signIn.supportedFirstFactors as RawFactor[] | null, channel, identifier);
+        if (!factor) {
+          // Never fall back to a different channel here; offer the email
+          // identifier view instead when the text could not start.
+          if (channel === "phone") {
+            patch({
+              stage: "identifier",
+              channel: "email",
+              busy: false,
+              alert:
+                "We couldn't send a text to this number. Use your email to get a code instead.",
+            });
+            return;
+          }
+          patch({
+            stage: "incomplete",
+            busy: false,
+            incompleteMessage:
+              "We couldn't start a code sign-in for this account. Use an invitation link from your studio, or try password sign-in.",
+          });
+          return;
+        }
+        await sendFactorCode(factor, identifier, channel, generation);
+        return;
+      }
+      if (status === "needs_second_factor" || status === "needs_client_trust") {
+        enterSecondFactor();
+        return;
+      }
+      if (status === "complete") {
+        await finalizeSignIn();
+        return;
+      }
+      patch({
+        stage: "incomplete",
+        busy: false,
+        incompleteMessage:
+          "This sign-in needs a step we can't complete here. Start over, or open the invitation from your studio.",
+      });
+    },
+    [signIn, patch, sendFactorCode, enterSecondFactor, finalizeSignIn],
+  );
+
+  const verifyOtp = useCallback(
+    async (code: string) => {
+      if (!signIn || verifyLockRef.current) return;
+      verifyLockRef.current = true;
+      const generation = ++generationRef.current;
+      patch({ otpPhase: "verifying", otpError: undefined, alert: undefined });
+      try {
+        const { error } =
+          activeFactorStrategyRef.current === "phone_code"
+            ? await signIn.phoneCode.verifyCode({ code })
+            : await signIn.emailCode.verifyCode({ code });
+        if (!mountedRef.current || generation !== generationRef.current) {
+          verifyLockRef.current = false;
+          return;
+        }
+        verifyLockRef.current = false;
+        await handleVerifyResult(error as ClerkError | null, generation);
+      } catch {
+        verifyLockRef.current = false;
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        patch({ otpPhase: "network", otpError: authErrorCopy("network") });
+      }
+    },
+    [signIn, patch, handleVerifyResult],
+  );
+
+  const verifySecond = useCallback(async (code?: string) => {
+    if (!signIn || verifyLockRef.current) return;
+    const factor = stateRef.current.selectedFactor;
+    if (!factor) return;
+    // Prefer the freshly typed code; stateRef may lag behind an async patch.
+    const value = (code ?? stateRef.current.secondValue).trim();
+    if (value === "") return;
+    verifyLockRef.current = true;
+    const generation = ++generationRef.current;
+    patch({ busy: true, secondError: undefined });
+    try {
+      let error: ClerkError | null = null;
+      if (factor.strategy === "email_code") {
+        ({ error } = await signIn.mfa.verifyEmailCode({ code: value }));
+      } else if (factor.strategy === "phone_code" && isSmsEnabled()) {
+        ({ error } = await signIn.mfa.verifyPhoneCode({ code: value }));
+      } else if (factor.strategy === "totp") {
+        ({ error } = await signIn.mfa.verifyTOTP({ code: value }));
+      } else if (factor.strategy === "backup_code") {
+        ({ error } = await signIn.mfa.verifyBackupCode({ code: value }));
+      } else {
+        error = { code: "unsupported_factor" };
+      }
+      if (!mountedRef.current || generation !== generationRef.current) {
+        verifyLockRef.current = false;
+        return;
+      }
+      verifyLockRef.current = false;
+      if (error) {
+        const kind = classifyAuthError(error);
+        const secondErrorCopy = authErrorCopy(kind);
+        if (kind === "wrong") {
+          // Shake the second-factor code before clearing it.
+          patch({ busy: false, secondPhase: "rejected", secondError: secondErrorCopy });
+          const delay = prefersReducedMotion() ? 0 : 320;
+          schedule(() => {
+            if (generation !== generationRef.current) return;
+            patch({ secondValue: "", secondPhase: "entering" });
+          }, delay);
+          return;
+        }
+        patch({
+          busy: false,
+          secondValue: "",
+          secondPhase: "entering",
+          secondError: secondErrorCopy,
+        });
+        return;
+      }
+      const status = signIn.status;
+      if (status === "complete") {
+        await finalizeSignIn();
+        return;
+      }
+      patch({
+        busy: false,
+        stage: "incomplete",
+        incompleteMessage:
+          "This sign-in needs a step we can't complete here. Start over, or open the invitation from your studio.",
+      });
+    } catch {
+      verifyLockRef.current = false;
+      if (!mountedRef.current || generation !== generationRef.current) return;
+      patch({ busy: false, secondError: authErrorCopy("network") });
+    }
+  }, [signIn, patch, schedule, finalizeSignIn]);
+
+  const submitIdentifier = useCallback(async () => {
+    if (!signIn) return;
+    const current = stateRef.current;
+    let identifier: string;
+    if (current.channel === "email") {
+      const email = current.emailDraft.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        patch({ alert: "Enter a valid email address." });
+        return;
+      }
+      identifier = email;
+    } else {
+      const phone = normalizePhone(current.phoneDraft, current.countryCode);
+      if (!phone) {
+        patch({ alert: "Enter a valid phone number." });
+        return;
+      }
+      identifier = phone;
+    }
+
+    // Preserve the resend cooldown: if a code was already sent to this
+    // identifier and its deadline is still active, do not send another.
+    const deadline = resendDeadlineRef.current.get(identifier);
+    if (deadline && deadline > Date.now()) {
+      if (activeCodeAttemptRef.current === identifier) {
+        patch({ busy: false, alert: undefined, stage: "code" });
+        return;
+      }
+      const secondsLeft = Math.ceil((deadline - Date.now()) / 1000);
+      patch({
+        busy: false,
+        identifier,
+        resendSecondsLeft: secondsLeft,
+        alert: `A code was already sent. Try again in ${secondsLeft}s.`,
+      });
+      startCountdown(identifier);
+      return;
+    }
+
+    patch({ busy: true, alert: undefined });
+    const generation = ++generationRef.current;
+    try {
+      const { error } = await signIn.create({ identifier });
+      if (!mountedRef.current || generation !== generationRef.current) return;
+      if (error) {
+        patch({ busy: false, alert: authErrorCopy(classifyAuthError(error as ClerkError)) });
+        return;
+      }
+      await advanceAfterCreate(identifier, current.channel, generation);
+    } catch {
+      if (!mountedRef.current || generation !== generationRef.current) return;
+      patch({ busy: false, alert: authErrorCopy("network") });
+    }
+  }, [signIn, patch, startCountdown, advanceAfterCreate]);
 
   /* ---------------- OAuth ---------------- */
 
@@ -1314,7 +1380,7 @@ export function CustomSignIn() {
       if (!mountedRef.current || generation !== generationRef.current) return;
       patch({ busy: false, alert: authErrorCopy("network") });
     }
-  }, [signIn, patch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signIn, patch, enterSecondFactor, finalizeSignIn]);
 
   /* ---------------- misc handlers ---------------- */
 
@@ -1379,7 +1445,7 @@ export function CustomSignIn() {
     );
     if (!factor) return;
     await sendFactorCode(factor, current.identifier, current.channel, ++generationRef.current);
-  }, [signIn, sendFactorCode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [signIn, sendFactorCode]);
 
   const resendSecond = useCallback(() => {
     const factor = stateRef.current.selectedFactor;
@@ -1389,7 +1455,7 @@ export function CustomSignIn() {
 
   const handleOtpChange = useCallback(
     (code: string) => {
-      patch({ otpValue: code });
+      patch({ otpValue: code, otpError: undefined });
       if (code.length === 6 && !verifyLockRef.current) {
         void verifyOtp(code);
       }
@@ -1401,11 +1467,11 @@ export function CustomSignIn() {
     (value: string) => {
       const factor = stateRef.current.selectedFactor;
       if (factor?.strategy === "backup_code") {
-        patch({ secondValue: value });
+        patch({ secondValue: value, secondError: undefined });
         return;
       }
       const code = normalizeOtp(value);
-      patch({ secondValue: code });
+      patch({ secondValue: code, secondError: undefined });
       if (code.length === 6 && !verifyLockRef.current) {
         // Pass the code directly: the patch above has not flushed yet.
         void verifySecond(code);
@@ -1416,11 +1482,9 @@ export function CustomSignIn() {
 
   // Clerk errors surfaced by the hook (for example SSO callback failures).
   useEffect(() => {
-    if (errors && typeof errors === "object" && "code" in (errors as object)) {
-      const clerkError = errors as ClerkError;
-      if (clerkError.code) {
-        patch({ alert: authErrorCopy(classifyAuthError(clerkError)) });
-      }
+    const clerkError = firstHookError(errors);
+    if (clerkError) {
+      patch({ alert: authErrorCopy(classifyAuthError(clerkError)) });
     }
   }, [errors, patch]);
 
