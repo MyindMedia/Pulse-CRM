@@ -122,11 +122,27 @@ export interface AuthTiltRefs {
   shadow: React.RefObject<HTMLElement | null>;
 }
 
+/** Normalized pointer target shared with the glyph scene: nx/ny in [-1, 1],
+    active while the pointer drives the tilt. */
+export interface GlyphParallaxTarget {
+  nx: number;
+  ny: number;
+  active: boolean;
+}
+
+/** Optional Pass 3 wiring: a shared parallax target for the 3D glyph and a
+    resting-state callback. Both are optional; behavior is unchanged without
+    them. */
+export interface AuthTiltOptions {
+  parallaxRef?: React.MutableRefObject<GlyphParallaxTarget>;
+  onRestingChange?: (resting: boolean) => void;
+}
+
 /**
  * Mount once from the auth shell. Returns nothing: the effect owns every
  * listener, spring and rAF, and cleans all of them up on unmount.
  */
-export function useAuthTilt(refs: AuthTiltRefs): void {
+export function useAuthTilt(refs: AuthTiltRefs, options?: AuthTiltOptions): void {
   const { stage: stageRef, card: cardRef, hero: heroRef, shadow: shadowRef } = refs;
 
   // Raw targets, set from pointer events; springs smooth them toward rest.
@@ -145,6 +161,13 @@ export function useAuthTilt(refs: AuthTiltRefs): void {
   const springShadowX = useSpring(targetShadowX, PARALLAX_SPRING);
   const springShadowY = useSpring(targetShadowY, PARALLAX_SPRING);
   const springLift = useSpring(targetLift, PARALLAX_SPRING);
+
+  // Latest options without re-running the mount-time effect: the shell may
+  // pass an inline callback object, and the effect must wire once.
+  const optionsRef = React.useRef(options);
+  React.useEffect(() => {
+    optionsRef.current = options;
+  });
 
   React.useEffect(() => {
     const stage = stageRef.current;
@@ -169,6 +192,20 @@ export function useAuthTilt(refs: AuthTiltRefs): void {
     let rafId = 0;
     let disposed = false;
 
+    // Pass 3: shared parallax target + resting callback. Both optional.
+    const pushParallax = (nx: number, ny: number, active: boolean) => {
+      const ref = optionsRef.current?.parallaxRef;
+      if (ref) ref.current = { nx, ny, active };
+    };
+    // Tilt starts at rest (no pointer, load sequence running), so the first
+    // pointer move must announce the transition out of resting.
+    let restingAnnounced = true;
+    const announceResting = (resting: boolean) => {
+      if (restingAnnounced === resting) return;
+      restingAnnounced = resting;
+      optionsRef.current?.onRestingChange?.(resting);
+    };
+
     const gatesOpen = () =>
       fine.matches &&
       !reduceMotion.matches &&
@@ -192,6 +229,8 @@ export function useAuthTilt(refs: AuthTiltRefs): void {
         // A gate closed mid-flight (resize, reduced motion, forced colors):
         // spring back to rest and leave nothing applied.
         clearTransforms();
+        pushParallax(0, 0, false);
+        announceResting(true);
         return;
       }
       const rx = springRX.get();
@@ -269,6 +308,8 @@ export function useAuthTilt(refs: AuthTiltRefs): void {
 
     const resetToRest = () => {
       hovered = false;
+      pushParallax(0, 0, false);
+      announceResting(true);
       targetLift.set(0);
       setTargets({
         rotateX: 0,
@@ -287,6 +328,12 @@ export function useAuthTilt(refs: AuthTiltRefs): void {
       const rect = card.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
       hovered = true;
+      announceResting(false);
+      pushParallax(
+        clamp(((event.clientX - rect.left) / rect.width) * 2 - 1, -1, 1),
+        clamp(((event.clientY - rect.top) / rect.height) * 2 - 1, -1, 1),
+        true,
+      );
       targetLift.set(TILT_LIMITS.lift);
       setTargets(tiltTargets(rect, event.clientX, event.clientY));
       schedule();
@@ -326,6 +373,12 @@ export function useAuthTilt(refs: AuthTiltRefs): void {
       if (!isTextField(next) || !card.contains(next)) paused = false;
     };
 
+    // If the shared parallax target was left active by an unmount or a
+    // gate that closed between events, park it at rest on cleanup.
+    const parkParallax = () => {
+      pushParallax(0, 0, false);
+    };
+
     const onMediaChange = () => {
       if (!gatesOpen()) resetToRest();
     };
@@ -354,6 +407,7 @@ export function useAuthTilt(refs: AuthTiltRefs): void {
       media.forEach((m) => m.removeEventListener("change", onMediaChange));
       unsubscribes.forEach((unsubscribe) => unsubscribe());
       clearTransforms();
+      parkParallax();
     };
     // Every dependency is a stable mount-time instance (refs and motion
     // values), so this effect wires its listeners exactly once.

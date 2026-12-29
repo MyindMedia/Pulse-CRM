@@ -178,15 +178,14 @@ describe("OtpInput", () => {
     expect(html).toContain(`data-phase="${phase}"`);
   });
 
-  it("renders the full box/refract/dot/digit structure", () => {
-    const html = renderToStaticMarkup(
-      <OtpInput value="12" phase="entering" onChange={() => {}} />
-    );
-    expect(html.match(/data-otp="box"/g)?.length).toBe(6);
-    expect(html.match(/data-otp="lg-refract"/g)?.length).toBe(6);
-    expect(html.match(/data-otp="dot"/g)?.length).toBe(6);
-    expect(html.match(/<feDisplacementMap/g)?.length).toBe(1);
-    expect(html).toMatch(/<span class="[^"]*" data-otp="digit">/);
+  it("renders the solid opaque box/dot/digit structure with zero glass refraction", () => {
+    const html = renderToStaticMarkup(<OtpInput value="4" onChange={() => {}} phase="entering" />);
+    expect([...html.matchAll(/data-otp="box"/g)]).toHaveLength(6);
+    expect([...html.matchAll(/data-otp="box-surface"/g)]).toHaveLength(6);
+    expect([...html.matchAll(/data-otp="dot"/g)]).toHaveLength(6);
+    expect([...html.matchAll(/data-otp="digit"/g)]).toHaveLength(6);
+    expect(html).not.toContain('data-otp="lg-refract"');
+    expect(html).not.toContain("lg-defs");
   });
 
   it("shows digits inside digit spans", () => {
@@ -497,7 +496,34 @@ describe("auth.module.css", () => {
   it("honors reduced motion", () => {
     expect(css.replace(/\s+/g, "")).toContain("prefers-reduced-motion:reduce".replace(/\s+/g, ""));
   });
-  it("references the lens filter", () => {
-    expect(css).toContain("url(#lgOtpLens)");
+  it("has zero glass backdrop-filter or lens filters and includes HUD boot sequence", () => {
+    expect(css).not.toMatch(/backdrop-filter/i);
+    expect(css).not.toContain("url(#lgOtpLens)");
+    expect(css).toContain('html[data-boot="play"]');
+    expect(css).toContain('html[data-boot="reduced"]');
+    expect(css).toContain("--ease-line:");
+    expect(css).toContain("--ease-open:");
+    expect(css).toContain("--ease-pop:");
+  });
+});
+describe("Monolith v3 HUD boot & glyph invariants", () => {
+  it("embeds the pre-paint opt-in boot script on /sign-in with sessionStorage key", () => {
+    const pageSrc = fs.readFileSync(path.join(process.cwd(), "src/app/sign-in/[[...sign-in]]/page.tsx"), "utf8");
+    expect(pageSrc).toContain("pulse-signin-boot");
+    expect(pageSrc).toContain('setAttribute("data-boot","play")');
+    expect(pageSrc).toContain('setAttribute("data-boot","reduced")');
+    expect(pageSrc).toContain("prefers-reduced-motion: reduce");
+  });
+
+  it("keeps AuthShell hero surface separated from the glyph for HUD clip opening", () => {
+    const html = renderToStaticMarkup(<AuthShell><div>child</div></AuthShell>);
+    expect(html).toContain("studio-bg-desktop.webp");
+    expect(html).toContain("studio-bg-mobile.webp");
+    expect(html).toContain("hero-surface");
+    expect(html).toContain("hero-shadow");
+    expect(html).toContain("hero-line-l");
+    expect(html).toContain("card-line-l");
+    expect(html).toContain("glyph-stage");
+    expect(html).not.toContain("hero-art");
   });
 });

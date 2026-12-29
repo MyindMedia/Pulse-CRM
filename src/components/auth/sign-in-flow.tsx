@@ -184,12 +184,20 @@ export function SignInView(props: SignInViewProps) {
   if (stage === "identifier") {
     return (
       <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
-        <p className={cx("kicker", "mono")}>Pulse OS</p>
-        <h2>Sign in</h2>
-        <p className={cx("sub")}>Sign in to Pulse OS with a one-time code.</p>
+        <div className={cx("boot-g1")}>
+          <div className={cx("form-head-row")}>
+            <h2>Sign in</h2>
+            <span className={cx("status-pill", "mono")} data-state="ready">
+              <span className={cx("pl-led")} aria-hidden="true" />
+              <span>Auth ready</span>
+            </span>
+          </div>
+          <div className={cx("pl-bar")} aria-hidden="true" />
+          <p className={cx("sub")}>Sign in to Pulse OS with a one-time code.</p>
+        </div>
 
         {smsEnabled ? (
-          <div className={cx("channels")} role="tablist" aria-label="Sign-in channel">
+          <div className={cx("channels", "boot-g2")} role="tablist" aria-label="Sign-in channel">
             <button
               type="button"
               role="tab"
@@ -197,6 +205,9 @@ export function SignInView(props: SignInViewProps) {
               className={cx("channel")}
               onClick={() => onChannelChange("email")}
             >
+              {channel === "email" ? (
+                <span className={cx("pl-led")} aria-hidden="true" />
+              ) : null}
               Email
             </button>
             <button
@@ -206,6 +217,9 @@ export function SignInView(props: SignInViewProps) {
               className={cx("channel")}
               onClick={() => onChannelChange("phone")}
             >
+              {channel === "phone" ? (
+                <span className={cx("pl-led")} aria-hidden="true" />
+              ) : null}
               Text message
             </button>
           </div>
@@ -214,7 +228,7 @@ export function SignInView(props: SignInViewProps) {
         {passwordMode ? (
           <form
             key="password-form"
-            className={cx("password-swap")}
+            className={cx("password-swap", "boot-g3")}
             onSubmit={(event) => {
               event.preventDefault();
               onSubmitPassword();
@@ -294,7 +308,7 @@ export function SignInView(props: SignInViewProps) {
         ) : (
         <form
           key="code-form"
-          className={cx("password-swap")}
+          className={cx("password-swap", "boot-g3")}
           onSubmit={(event) => {
             event.preventDefault();
             onSubmitIdentifier();
@@ -366,6 +380,7 @@ export function SignInView(props: SignInViewProps) {
           </div>
         ) : null}
 
+        <div className={cx("boot-g4")}>
         <p className={cx("divider")}>or</p>
         <div className={cx("oauth-row")}>
           <button
@@ -390,6 +405,7 @@ export function SignInView(props: SignInViewProps) {
           Use the same account on Pulse OS and the Pulse app. New to Pulse OS? Open the
           invitation from your studio or start a 14-day free trial.
         </p>
+        </div>
       </div>
     );
   }
@@ -398,8 +414,29 @@ export function SignInView(props: SignInViewProps) {
     const isPhone = channel === "phone";
     return (
       <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
-        <p className={cx("kicker", "mono")}>Pulse OS</p>
-        <h2>{isPhone ? "Check your phone" : "Check your email"}</h2>
+        <div className={cx("form-head-row")}>
+          <h2>{isPhone ? "Check your phone" : "Check your email"}</h2>
+          <span
+            className={cx("status-pill", "mono")}
+            data-state={
+              otpPhase === "success"
+                ? "verified"
+                : busy || otpPhase === "verifying"
+                  ? "verifying"
+                  : "sent"
+            }
+          >
+            <span className={cx("pl-led")} aria-hidden="true" />
+            <span>
+              {otpPhase === "success"
+                ? "Verified"
+                : busy || otpPhase === "verifying"
+                  ? "Verifying"
+                  : "Code sent"}
+            </span>
+          </span>
+        </div>
+        <div className={cx("pl-bar")} aria-hidden="true" />
         <p className={cx("sub")}>
           {isPhone
             ? `Enter the 6-digit code we texted to ${identifier}.`
@@ -466,8 +503,29 @@ export function SignInView(props: SignInViewProps) {
     const isBackup = selectedFactor?.strategy === "backup_code";
     return (
       <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
-        <p className={cx("kicker", "mono")}>Pulse OS</p>
-        <h2>One more step</h2>
+        <div className={cx("form-head-row")}>
+          <h2>One more step</h2>
+          <span
+            className={cx("status-pill", "mono")}
+            data-state={
+              secondPhase === "success"
+                ? "verified"
+                : busy || secondPhase === "verifying"
+                  ? "verifying"
+                  : "sent"
+            }
+          >
+            <span className={cx("pl-led")} aria-hidden="true" />
+            <span>
+              {secondPhase === "success"
+                ? "Verified"
+                : busy || secondPhase === "verifying"
+                  ? "Verifying"
+                  : "Code sent"}
+            </span>
+          </span>
+        </div>
+        <div className={cx("pl-bar")} aria-hidden="true" />
         <p className={cx("sub")}>
           {selectedFactor
             ? selectedFactor.safeIdentifier
@@ -572,8 +630,14 @@ export function SignInView(props: SignInViewProps) {
   if (stage === "incomplete" || stage === "error") {
     return (
       <div key={stage} className={cx("step-enter")} data-dir={stepDir}>
-        <p className={cx("kicker", "mono")}>Pulse OS</p>
-        <h2>{stage === "error" ? "Sign-in problem" : "Almost there"}</h2>
+        <div className={cx("form-head-row")}>
+          <h2>{stage === "error" ? "Sign-in problem" : "Almost there"}</h2>
+          <span className={cx("status-pill", "mono")} data-state="ready">
+            <span className={cx("pl-led")} aria-hidden="true" />
+            <span>Action needed</span>
+          </span>
+        </div>
+        <div className={cx("pl-bar")} aria-hidden="true" />
         <p className={cx("sub")}>
           {stage === "error"
             ? (incompleteMessage ?? "We couldn't finish signing you in.")

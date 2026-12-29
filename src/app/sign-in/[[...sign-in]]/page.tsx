@@ -1,59 +1,17 @@
-"use client";
+import { SignInClient } from "./sign-in-client";
 
-import { useEffect } from "react";
-import dynamic from "next/dynamic";
-import Link from "next/link";
-import { AuthShell } from "@/components/auth/auth-shell";
-import { cx } from "@/components/auth/styles";
-import { wipeBootSnapshots } from "@/lib/boot-snapshot";
+/* Pre-paint opt-in script for the Monolith v3 HUD boot sequence.
+   Runs synchronously before first paint on /sign-in only (not layout.tsx).
+   - With no JS, data-boot is absent and everything renders visible at frame 0.
+   - Reduced motion or repeat visits in the same session get data-boot="reduced" (160ms linear fade).
+   - First visit in a session (or ?boot=play) gets data-boot="play" and sets sessionStorage["pulse-signin-boot"]. */
+const HUD_BOOT_SCRIPT = `(function(){try{var d=document.documentElement;var q=location.search||"";var force=q.indexOf("boot=play")!==-1;var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;var seen=!force&&sessionStorage.getItem("pulse-signin-boot")==="1";if(reduced||seen){d.setAttribute("data-boot","reduced");}else{d.setAttribute("data-boot","play");try{sessionStorage.setItem("pulse-signin-boot","1");}catch(e){}}}catch(e){}})();`;
 
-const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
-
-// Loaded only when Clerk is configured, so demo mode never pulls in Clerk.
-const CustomSignIn = dynamic(
-  () => import("@/components/auth/sign-in-flow").then((mod) => mod.CustomSignIn),
-  {
-    ssr: false,
-    loading: () => (
-      <div aria-hidden>
-        <p className={cx("kicker", "mono")}>Pulse OS</p>
-        <h2>Sign in</h2>
-        <p className={cx("sub")}>Loading sign-in...</p>
-      </div>
-    ),
-  },
-);
-
-/* Studio owners sign in here once Clerk is configured. With no Clerk key
-   the app runs in demo mode and no sign-in is required. */
 export default function SignInPage() {
-  // Reaching sign-in means no one is signed in on this browser (or the
-  // session ended elsewhere): drop any cached dashboard and theme.
-  useEffect(() => {
-    if (CLERK_ENABLED) wipeBootSnapshots();
-  }, []);
-
-  if (CLERK_ENABLED) {
-    return (
-      <AuthShell>
-        <CustomSignIn />
-      </AuthShell>
-    );
-  }
-
   return (
-    <AuthShell>
-      <div>
-        <p className={cx("kicker", "mono")}>Pulse · demo mode</p>
-        <h2>No sign-in required</h2>
-        <p className={cx("sub")}>
-          Clerk is not configured, so Pulse is running in demo mode. Add your Clerk keys to
-          enable real studio logins - see CLERK-SETUP.md.
-        </p>
-        <Link href="/dashboard" className={cx("primary")}>
-          Continue to the dashboard
-        </Link>
-      </div>
-    </AuthShell>
+    <>
+      <script dangerouslySetInnerHTML={{ __html: HUD_BOOT_SCRIPT }} />
+      <SignInClient />
+    </>
   );
 }

@@ -36,6 +36,7 @@
     "@radix-ui/react-switch": "^1.2.6",
     "@radix-ui/react-tabs": "^1.1.13",
     "@radix-ui/react-tooltip": "^1.2.8",
+    "@react-three/fiber": "^9.8.2",
     "@stripe/connect-js": "^3.4.5",
     "@stripe/react-connect-js": "^3.4.3",
     "@stripe/react-stripe-js": "^6.8.1",
@@ -77,6 +78,7 @@
     "stripe": "^22.1.1",
     "svix": "^1.93.0",
     "tailwind-merge": "^3.6.0",
+    "three": "^0.174.0",
     "web-push": "^3.6.7",
     "xlsx": "^0.18.5",
     "zod": "^4.4.3"
@@ -87,6 +89,7 @@
     "@types/node": "^20.19.41",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.174.0",
     "@types/web-push": "^3.6.4",
     "convex-test": "^0.0.53",
     "eslint": "^9",

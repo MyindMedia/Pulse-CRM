@@ -5,7 +5,8 @@ import { SignInBrand } from "@/components/shell/sign-in-brand";
 import { LOGO_BOUNDS, LOGO_GOLD, OUTLINE_LOOPS } from "@/components/brand/pulse-logo-data";
 import { useTheme } from "@/lib/use-theme";
 import { cx } from "@/components/auth/styles";
-import { useAuthTilt } from "@/components/auth/auth-tilt";
+import { useAuthTilt, type GlyphParallaxTarget } from "@/components/auth/auth-tilt";
+import { PulseGlyphSlot } from "@/components/auth/pulse-glyph-slot";
 
 const LOGO_VIEWBOX = `${LOGO_BOUNDS.x} ${LOGO_BOUNDS.y} ${LOGO_BOUNDS.width} ${LOGO_BOUNDS.height}`;
 
@@ -32,13 +33,74 @@ export function AuthShell({
   children,
   invitation,
   onInvitation,
+  show3DGlyph = false,
 }: {
   children: React.ReactNode;
   invitation?: boolean;
   onInvitation?: (value: boolean) => void;
+  /** Mount the WebGL glyph scene; without it the slot stays on the static poster. */
+  show3DGlyph?: boolean;
 }): React.JSX.Element {
   const { theme, toggle } = useTheme();
   const [inviteOpen, setInviteOpen] = React.useState(Boolean(invitation));
+
+  /* Pass 3b: live local-time clock in the hero. Empty string on the server so
+     SSR markup matches; the interval fills it in client-side only. */
+  const [clockText, setClockText] = React.useState("--:--");
+  React.useEffect(() => {
+    const format = () => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm}`;
+    };
+    setClockText(format());
+    const timer = window.setInterval(() => setClockText(format()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  /* Pass 3b: shared parallax target and resting state for the 3D glyph. The
+     tilt hook writes the target and announces resting transitions; the glyph
+     slot consumes them. */
+  const parallaxRef = React.useRef<GlyphParallaxTarget>({ nx: 0, ny: 0, active: false });
+  const [glyphResting, setGlyphResting] = React.useState(true);
+
+  /* HUD boot load sequence orchestration (Monolith v3):
+     - Pointer parallax stays gated until boot settles (2300ms desktop / 1900ms mobile).
+     - Any early keydown, pointerdown, or focusin on the form jumps to end state in 200ms. */
+  const [bootSettled, setBootSettled] = React.useState(true);
+  React.useEffect(() => {
+    const root = document.documentElement;
+    const mode = root.getAttribute("data-boot");
+    if (mode !== "play") {
+      setBootSettled(true);
+      return;
+    }
+    setBootSettled(false);
+    const isMobile = window.innerWidth <= 860;
+    const settleMs = isMobile ? 1900 : 2300;
+    let done = false;
+    const finish = (nextMode: "done" | "skip") => {
+      if (done) return;
+      done = true;
+      root.setAttribute("data-boot", nextMode);
+      setBootSettled(true);
+    };
+    const timer = window.setTimeout(() => finish("done"), settleMs);
+    const onEarlyKey = () => finish("skip");
+    const onEarlyPointer = () => finish("skip");
+    const onEarlyFocus = () => finish("skip");
+    const cardEl = tiltCardRef.current;
+    window.addEventListener("keydown", onEarlyKey, { once: true });
+    cardEl?.addEventListener("pointerdown", onEarlyPointer, { once: true });
+    cardEl?.addEventListener("focusin", onEarlyFocus, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onEarlyKey);
+      cardEl?.removeEventListener("pointerdown", onEarlyPointer);
+      cardEl?.removeEventListener("focusin", onEarlyFocus);
+    };
+  }, []);
 
   /* Pass 5: optional pointer tilt and parallax (spec 4.6). The hook writes
      transforms only, is gated to fine pointers above 739px, and stays off
@@ -46,14 +108,20 @@ export function AuthShell({
      sign-in-flow, or layout logic is touched. */
   const tiltStageRef = React.useRef<HTMLDivElement | null>(null);
   const tiltCardRef = React.useRef<HTMLElement | null>(null);
-  const tiltHeroRef = React.useRef<HTMLElement | null>(null);
+  const tiltHeroRef = React.useRef<HTMLDivElement | null>(null);
   const tiltShadowRef = React.useRef<HTMLDivElement | null>(null);
-  useAuthTilt({
-    stage: tiltStageRef,
-    card: tiltCardRef,
-    hero: tiltHeroRef,
-    shadow: tiltShadowRef,
-  });
+  useAuthTilt(
+    {
+      stage: tiltStageRef,
+      card: tiltCardRef,
+      hero: tiltHeroRef,
+      shadow: tiltShadowRef,
+    },
+    {
+      parallaxRef,
+      onRestingChange: setGlyphResting,
+    },
+  );
 
   // The prop wins when the parent drives it; otherwise the rail buttons own it.
   React.useEffect(() => {
@@ -97,7 +165,12 @@ export function AuthShell({
 
   return (
     <div className={cx("pulse-auth")} id="app" data-theme={theme}>
-      <div className={cx("backdrop")} aria-hidden="true" />
+      <div className={cx("studio-backdrop")} aria-hidden="true">
+        <picture>
+          <source media="(max-width: 860px)" srcSet="/assets/studio-bg-mobile.webp" />
+          <img src="/assets/studio-bg-desktop.webp" alt="" width={2560} height={1440} decoding="async" />
+        </picture>
+      </div>
 
       <header className={cx("topbar")}>
         <div className={cx("brand")}>
@@ -132,6 +205,8 @@ export function AuthShell({
           <section className={cx("card")} aria-label="Pulse OS sign-in" ref={tiltCardRef}>
             <div className={cx("card-shadow")} aria-hidden="true" ref={tiltShadowRef} />
             <div className={cx("card-bg")} aria-hidden="true" />
+            <div className={cx("card-line", "card-line-l")} aria-hidden="true" />
+            <div className={cx("card-line", "card-line-r")} aria-hidden="true" />
 
             <nav className={cx("rail")} aria-label="Account access">
               <div className={cx("rail-mark")} aria-hidden="true">
@@ -183,48 +258,16 @@ export function AuthShell({
               </span>
             </nav>
 
-            <aside className={cx("hero")} aria-label="About Pulse OS" ref={tiltHeroRef}>
-              <svg
-                className={cx("hero-art")}
-                viewBox="0 0 456 656"
-                preserveAspectRatio="xMidYMid slice"
-                aria-hidden="true"
-              >
-                <defs>
-                  {/* One very faint flat gold tint; the slab stays plain charcoal. */}
-                  <radialGradient id="hg" cx="75%" cy="18%" r="80%">
-                    <stop offset="0" stopColor="#fdb913" stopOpacity=".08" />
-                    <stop offset=".45" stopColor="#6b5410" stopOpacity=".05" />
-                    <stop offset="1" stopColor="#141417" stopOpacity="0" />
-                  </radialGradient>
-                </defs>
-                <rect width="456" height="656" fill="url(#hg)" />
-                {/* Quiet emblem: the glyph centered and upright inside one faint
-                    circle, so the slab reads as one solid charcoal monolith. */}
-                <g>
-                  <circle
-                    cx="228"
-                    cy="190"
-                    r="90"
-                    fill="none"
-                    stroke="#fdb913"
-                    strokeOpacity=".16"
-                  />
-                  <svg
-                    x="168"
-                    y="145.73"
-                    width="120"
-                    height="88.55"
-                    viewBox={LOGO_VIEWBOX}
-                    preserveAspectRatio="xMidYMid meet"
-                    data-logo-source="src/components/brand/pulse-logo-data.ts"
-                  >
-                    {OUTLINE_LOOPS.map((d, i) => (
-                      <path key={i} d={d} fill={LOGO_GOLD} fillRule="nonzero" />
-                    ))}
-                  </svg>
-                </g>
-              </svg>
+            <div className={cx("hero")} ref={tiltHeroRef}>
+              <div className={cx("hero-shadow")} aria-hidden="true" />
+              <div className={cx("hero-line", "hero-line-l")} aria-hidden="true" />
+              <div className={cx("hero-line", "hero-line-r")} aria-hidden="true" />
+              <div className={cx("hero-surface")} aria-hidden="true">
+                <span className={cx("hero-corner", "tl")} />
+                <span className={cx("hero-corner", "tr")} />
+                <span className={cx("hero-corner", "bl")} />
+                <span className={cx("hero-corner", "br")} />
+              </div>
               {/* Pass 4: one solid Pulse-gold hairline along the hero's inner
                   (right) edge, full height including the 18px overhang. Draws
                   in top-to-bottom once with the load sequence; hidden on
@@ -247,8 +290,17 @@ export function AuthShell({
               </svg>
               <div className={cx("hero-top")}>
                 <span className={cx("mono")}>Pulse OS / Studio access</span>
-                <span className={cx("status-dot")} aria-hidden="true" />
+                {/* Pass 3b: live local-time pill replaces the static status dot. */}
+                <span className={cx("hero-clock", "mono")} suppressHydrationWarning>
+                  <span className={cx("pl-led")} aria-hidden="true" />
+                  <span>{clockText}</span>
+                </span>
               </div>
+              <PulseGlyphSlot
+                parallaxRef={parallaxRef}
+                resting={glyphResting || !bootSettled}
+                disable3D={!show3DGlyph}
+              />
               <div className={cx("hero-copy")}>
                 <h1>
                   <span className={cx("line-mask")}>
@@ -267,7 +319,7 @@ export function AuthShell({
                   <a href="/privacy">Privacy</a>
                 </nav>
               </div>
-            </aside>
+            </div>
 
             <div className={cx("form-col")}>
               <div className={cx("form-inner")}>

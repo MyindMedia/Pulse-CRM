@@ -113,7 +113,7 @@ function render() {
     }
     if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return null;
     if (node.type === SignInView) return node;
-    if (typeof node.type === "function" && node.type.name === "SignInController") {
+    if (typeof node.type === "function" && (node.type.name === "SignInController" || node.type.name === "SignInClient")) {
       const controller = node.type as (p: { children?: React.ReactNode }) => React.ReactNode;
       return findView(controller(node.props));
     }
