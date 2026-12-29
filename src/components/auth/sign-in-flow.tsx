@@ -299,7 +299,7 @@ export function SignInView(props: SignInViewProps) {
             <button type="submit" className={cx("primary")} disabled={busy}>
               {busy ? "Signing in..." : "Sign in"}
             </button>
-            <div className={cx("actions")}>
+            <div className={cx("actions", "boot-g4")}>
               <button type="button" className={cx("link")} onClick={onTogglePassword}>
                 Use a one-time code instead
               </button>
@@ -373,7 +373,7 @@ export function SignInView(props: SignInViewProps) {
         )}
 
         {!passwordMode ? (
-          <div className={cx("actions")}>
+          <div className={cx("actions", "boot-g4")}>
             <button type="button" className={cx("link")} onClick={onTogglePassword}>
               Use password instead
             </button>
@@ -472,7 +472,7 @@ export function SignInView(props: SignInViewProps) {
           </button>
         </form>
 
-        <div className={cx("actions")}>
+        <div className={cx("actions", "boot-g4")}>
           <button
             type="button"
             className={cx("link")}
@@ -598,7 +598,7 @@ export function SignInView(props: SignInViewProps) {
           </button>
         </form>
 
-        <div className={cx("actions")}>
+        <div className={cx("actions", "boot-g4")}>
           <button
             type="button"
             className={cx("link")}
