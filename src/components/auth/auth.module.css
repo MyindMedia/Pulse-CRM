@@ -79,6 +79,8 @@
 }
 
 /* Light mode: solid warm architectural paper canvas */
+:global(html[data-theme="light"]) .pulse-auth { color-scheme: light; --pulse-page: #f2f1ec; background: #f2f1ec; }
+
 .pulse-auth[data-theme="light"] {
   color-scheme: light;
   --pulse-page: #f2f1ec;

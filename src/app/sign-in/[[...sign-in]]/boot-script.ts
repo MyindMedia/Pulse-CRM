@@ -2,7 +2,7 @@
    - Eliminates dark-mode gray first frame (#08080a from frame 0).
    - Eliminates light-mode dark-photo flash (#f2f1ec and hides backdrop from frame 0).
    - Hides boot panels from frame 0 before stylesheet hydration under data-boot="play". */
-export const CRITICAL_BOOT_CSS = `html,body{background:#08080a!important}html[data-theme="light"],html[data-theme="light"] body{background:#f2f1ec!important}html[data-theme="light"] [data-studio-backdrop]{display:none!important}html[data-boot="play"] [data-boot-panel]{visibility:hidden;opacity:0}`;
+export const CRITICAL_BOOT_CSS = `html,body{background:#08080a!important}html[data-theme="light"],html[data-theme="light"] body,html[data-theme="light"] #app{background:#f2f1ec!important}html[data-theme="light"] [data-studio-backdrop]{display:none!important}html[data-boot="play"] [data-boot-panel]{visibility:hidden;opacity:0}`;
 
 /* Pre-paint opt-in script for theme + dark-only photo preload + Monolith v3 HUD boot:
    - Resolves theme from localStorage["pulse-theme"] or prefers-color-scheme BEFORE first paint.

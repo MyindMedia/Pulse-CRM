@@ -15,7 +15,7 @@ const CustomSignIn = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div aria-hidden>
+      <div className={cx("boot-g1")} aria-hidden>
         <h2>Sign in</h2>
         <p className={cx("sub")}>Loading sign-in...</p>
       </div>
