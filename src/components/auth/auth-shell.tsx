@@ -252,11 +252,12 @@ export function AuthShell({
             <div className={cx("form-inner")}>
               <div hidden={showInvitation}>{children}</div>
               <div hidden={!showInvitation}>
-                <p className={cx("kicker", "mono")}>Private beta</p>
-                <h2>Invitation required</h2>
+                <p className={cx("kicker", "mono")}>Pulse OS</p>
+                <h2>Start with Pulse OS</h2>
                 <p className={cx("sub")}>
-                  New studios join Pulse OS from an invitation. Open the link in your
-                  invitation email to set up your account.
+                  Start a 14-day free trial of Pulse OS from the pricing page, and create
+                  your account after checkout. If you already have an invitation from your
+                  studio, open the link in that email.
                 </p>
                 <button
                   className={cx("primary")}

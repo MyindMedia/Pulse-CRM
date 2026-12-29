@@ -450,7 +450,7 @@ describe("AuthShell", () => {
         <div>content</div>
       </AuthShell>
     );
-    expect(html).toContain("Invitation required");
+    expect(html).toContain("Start with Pulse OS");
   });
 });
 

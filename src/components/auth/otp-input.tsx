@@ -302,6 +302,8 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
   useEffect(() => {
     if (isChromium() || prefersReducedTransparency()) return;
     for (const s of slotRefs.current) {
+      // Animate the mounted glass elements directly, without rerendering.
+      // eslint-disable-next-line react-hooks/immutability
       s.refract.style.backdropFilter =
         "blur(1.2px) saturate(190%) brightness(1.08)";
       s.refract.style.setProperty(
@@ -413,6 +415,7 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
       clearAnims();
       successStartedRef.current = false;
       for (const s of slotRefs.current) {
+          // eslint-disable-next-line react-hooks/immutability
         s.box.style.opacity = "";
         s.box.style.transform = "";
         s.dot.style.opacity = "";
@@ -433,6 +436,7 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
     if (prefersReducedMotion() || typeof Element === "undefined" || !Element.prototype.animate) {
       // Settle immediately: hide boxes, show the gold checkmark.
       for (const s of slotRefs.current) {
+          // eslint-disable-next-line react-hooks/immutability
         s.box.style.opacity = "0";
         s.dot.style.opacity = "0";
       }

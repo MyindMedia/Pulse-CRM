@@ -2,7 +2,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Effect = (() => void) | (() => () => void);
+/* eslint-disable @typescript-eslint/no-explicit-any -- Minimal test doubles for React hooks and partial Clerk objects. */
 const h = vi.hoisted(() => {
   const slots: any[] = [];
   let cursor = 0;
@@ -60,6 +60,8 @@ const h = vi.hoisted(() => {
   };
 });
 
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
 vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
   return {
@@ -71,14 +73,26 @@ vi.mock("react", async (original) => {
     useEffect: h.useEffect,
   };
 });
+const auth = vi.hoisted(() => ({
+  isLoaded: true,
+  isSignedIn: false,
+  errors: {} as Record<string, unknown>,
+  router: { replace: vi.fn() },
+}));
 vi.mock("@clerk/nextjs", () => ({
-  useSignIn: () => ({ signIn: h.signIn, errors: {}, fetchStatus: "idle" }),
+  useAuth: () => ({ isLoaded: auth.isLoaded, isSignedIn: auth.isSignedIn }),
+  useSignIn: () => ({ signIn: h.signIn, errors: auth.errors, fetchStatus: "idle" }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => auth.router }));
+vi.mock("react-dom", async (original) => ({
+  ...(await original<typeof import("react-dom")>()),
+  flushSync: (fn: () => void) => fn(),
 }));
 vi.mock("@clerk/react", () => ({ HandleSSOCallback: () => null }));
 vi.mock("next/dynamic", () => ({ default: () => function DynamicStub() { return null; } }));
 vi.mock("@/components/shell/sign-in-brand", () => ({ SignInBrand: () => null }));
 
-import { CustomSignIn, type SignInViewProps } from "./sign-in-flow";
+import { CustomSignIn, SignInView, type SignInViewProps } from "./sign-in-flow";
 
 let assign: ReturnType<typeof vi.fn>;
 let storage: Map<string, string>;
@@ -89,10 +103,30 @@ function render() {
   if (!current) throw new Error("Not mounted");
   h.resetCursor();
   const result = current();
+  const findView = (node: React.ReactNode): React.ReactNode => {
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = findView(child);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return null;
+    if (node.type === SignInView) return node;
+    if (typeof node.type === "function" && node.type.name === "SignInController") {
+      const controller = node.type as (p: { children?: React.ReactNode }) => React.ReactNode;
+      return findView(controller(node.props));
+    }
+    return findView((node as React.ReactElement<{ children?: React.ReactNode }>).props.children);
+  };
+  const view = findView(result);
   h.flushEffects();
-  if (React.isValidElement(result)) props = result.props as SignInViewProps;
+  if (view && React.isValidElement<SignInViewProps>(view)) props = view.props;
+  else if (React.isValidElement(result) && current !== CustomSignIn) props = result.props as SignInViewProps;
+  mountedView = Boolean(view);
   return result;
 }
+let mountedView = false;
 
 async function settle(ms = 0) {
   await vi.advanceTimersByTimeAsync(ms);
@@ -128,8 +162,14 @@ async function startEmail() {
   expect(props.stage).toBe("code");
 }
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- Minimal test doubles for React hooks and partial Clerk objects. */
 beforeEach(() => {
   vi.useFakeTimers();
+  auth.isLoaded = true;
+  auth.isSignedIn = false;
+  auth.errors = {};
+  auth.router.replace.mockClear();
+  vi.stubEnv("NEXT_PUBLIC_PULSE_SMS_AUTH_ENABLED", "");
   assign = vi.fn();
   storage = new Map();
   const s: any = {
@@ -177,6 +217,8 @@ beforeEach(() => {
   h.signIn = s;
   setUrl();
 });
+
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 afterEach(() => {
   h.unmount();
@@ -330,5 +372,133 @@ describe("sign-in cache cleanup", () => {
     render();
     expect(storage.has("pulse:boot:v1:user_1")).toBe(!enabled);
     expect(storage.get("pulse-theme")).toBe("dark");
+  });
+});
+
+
+describe("QA regressions", () => {
+  it.each(["first", "second"])("keeps the wrong %s code error until the user types again", async (step) => {
+    if (step === "second") {
+      h.signIn.status = "needs_second_factor";
+      h.signIn.supportedSecondFactors = [{ strategy: "totp" }];
+      h.signIn.mfa.verifyTOTP.mockResolvedValueOnce({ error: { code: "form_code_incorrect" } });
+      await mount("?step=verify");
+      props.onSecondChange("111111");
+    } else {
+      await mount();
+      await startEmail();
+      props.onOtpChange("111111");
+    }
+    await settle(1000);
+    const message = "That code didn't match. Try again.";
+    expect(step === "first" ? props.otpError : props.secondError).toBe(message);
+    expect(step === "first" ? props.otpPhase : props.secondPhase).toBe("entering");
+    expect(step === "first" ? props.otpValue : props.secondValue).toBe("");
+    // The mocked browser harness checks the visible role=alert announcement.
+
+    if (step === "first") props.onOtpChange("2");
+    else props.onSecondChange("2");
+    await settle();
+    expect(step === "first" ? props.otpError : props.secondError).toBeUndefined();
+  });
+
+  it.each([
+    ["", "/dashboard"],
+    ["?redirect_url=%2Fbookings%3Fweek%3D1", "/bookings?week=1"],
+    ["?redirect_url=https%3A%2F%2Fpulse.myindsound.com%2Fsessions", "https://pulse.myindsound.com/sessions"],
+    ["?redirect_url=https%3A%2F%2Fevil.example", "/dashboard"],
+  ])("redirects an already signed-in visitor without showing the form (%s)", async (search, expected) => {
+    auth.isSignedIn = true;
+    setUrl(search);
+    current = CustomSignIn;
+    render();
+    expect(mountedView).toBe(false);
+    await settle();
+    expect(auth.router.replace).toHaveBeenCalledWith(expected);
+    expect(mountedView).toBe(false);
+  });
+
+  it("waits for Clerk before showing the sign-in form", async () => {
+    auth.isLoaded = false;
+    await mount();
+    expect(mountedView).toBe(false);
+    expect(auth.router.replace).not.toHaveBeenCalled();
+    auth.isLoaded = true;
+    await settle();
+    expect(mountedView).toBe(true);
+    expect(props.stage).toBe("identifier");
+  });
+
+  it("preserves the success animation when the current form signs the user in", async () => {
+    await mount();
+    await startEmail();
+    h.signIn.finalize.mockImplementationOnce(async ({ navigate }: {
+      navigate: (args: { session: object; decorateUrl: (url: string) => string }) => void;
+    }) => {
+      auth.isSignedIn = true;
+      navigate({ session: {}, decorateUrl: (url: string) => url });
+      return { error: null };
+    });
+    props.onOtpChange("012345");
+    await settle();
+    expect(mountedView).toBe(true);
+    expect(props.otpPhase).toBe("approved");
+    expect(auth.router.replace).not.toHaveBeenCalled();
+    await settle(1100);
+    expect(props.otpPhase).toBe("success");
+    await settle(600);
+    expect(assign).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it.each([
+    ["second step", [{ strategy: "phone_code", phoneNumberId: "phone_1" }, { strategy: "totp" }, { strategy: "backup_code" }], ["totp", "backup_code"]],
+    ["backup only", [{ strategy: "phone_code", phoneNumberId: "phone_1" }, { strategy: "backup_code" }], ["backup_code"]],
+    ["phone only", [{ strategy: "phone_code", phoneNumberId: "phone_1" }], []],
+  ] as const)("suppresses disabled SMS second factors: %s", async (_name, factors, expected) => {
+    h.signIn.nextStatus = "needs_second_factor";
+    h.signIn.supportedSecondFactors = factors;
+    await mount();
+    await startEmail();
+    props.onOtpChange("012345");
+    await settle(1000);
+    expect(h.signIn.mfa.sendPhoneCode).not.toHaveBeenCalled();
+    expect(props.secondFactors.map((factor) => factor.strategy)).toEqual(expected);
+    if (expected.length) {
+      expect(props.stage).toBe("second-factor");
+      expect(props.selectedFactor?.strategy).toBe(expected[0]);
+    } else {
+      expect(props.stage).toBe("incomplete");
+      expect(props.incompleteMessage).toContain("Use another verification method");
+    }
+    expect(h.signIn.finalize).not.toHaveBeenCalled();
+  });
+
+  it("allows SMS second factors when the flag is enabled", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PULSE_SMS_AUTH_ENABLED", "true");
+    h.signIn.status = "needs_second_factor";
+    h.signIn.supportedSecondFactors = [{ strategy: "phone_code", phoneNumberId: "phone_1" }];
+    await mount("?step=verify");
+    expect(props.stage).toBe("second-factor");
+    expect(h.signIn.mfa.sendPhoneCode).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ global: [{ code: "too_many_requests", message: "internal detail" }], raw: [{ code: "session_exists" }], fields: {} }, "Too many attempts. Wait a moment, then try again."],
+    [{ global: null, raw: [{ code: "verification_expired", message: "internal detail" }], fields: {} }, "That code expired. Send a new one."],
+    [{ global: [], raw: [{ code: "external_account_not_found", message: "internal detail" }], fields: {} }, "Something went wrong. Try again."],
+  ])("displays Clerk hook errors safely", async (errors, expected) => {
+    auth.errors = errors;
+    await mount();
+    expect(props.alert).toBe(expected);
+    auth.errors = { global: null, raw: null, fields: {} };
+    props.onEmailChange("alex@studio.com");
+    await settle();
+    expect(props.alert).toBeUndefined();
+  });
+
+  it("shows no alert when Clerk reports no hook errors", async () => {
+    auth.errors = { global: null, raw: null, fields: {} };
+    await mount();
+    expect(props.alert).toBeUndefined();
   });
 });
