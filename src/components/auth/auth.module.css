@@ -1499,15 +1499,15 @@
 }
 
 @keyframes hud-line-split-left {
-  0% { left: 50%; opacity: 1; }
-  70% { left: 0%; opacity: 1; }
-  100% { left: 0%; opacity: 0; }
+  0% { left: 50%; margin-left: -0.5px; opacity: 1; }
+  70% { left: 0%; margin-left: 0; opacity: 1; }
+  100% { left: 0%; margin-left: 0; opacity: 0; }
 }
 
 @keyframes hud-line-split-right {
-  0% { left: 50%; opacity: 1; }
-  70% { left: 100%; opacity: 1; }
-  100% { left: 100%; opacity: 0; }
+  0% { left: 50%; margin-left: -0.5px; opacity: 1; }
+  70% { left: calc(100% - 1px); margin-left: 0; opacity: 1; }
+  100% { left: calc(100% - 1px); margin-left: 0; opacity: 0; }
 }
 
 @keyframes hud-clip-open-card {
@@ -1906,4 +1906,15 @@
       hud-glyph-fadeout 150ms linear 600ms forwards,
       hud-glyph-return 160ms var(--ease-open) 1890ms forwards;
   }
+}
+
+/* Hide outer card border while gold split lines open, reveal cleanly when open finishes */
+@keyframes hud-card-border-in {
+  0%, 96% { border-color: transparent; }
+  100% { border-color: var(--pulse-card-border); }
+}
+:global(html[data-boot="play"]) .card-bg {
+  animation:
+    hud-clip-open-card var(--boot-card-open-dur) var(--ease-open) var(--boot-card-open-delay) both,
+    hud-card-border-in var(--boot-card-open-dur) linear var(--boot-card-open-delay) both;
 }
