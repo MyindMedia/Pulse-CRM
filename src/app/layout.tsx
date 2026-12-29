@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+import Script from "next/script";
 import {
   Inter,
   JetBrains_Mono,
@@ -152,6 +153,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           isolate` is a common one - and React then reports a mismatch for
           markup this app never rendered. */}
       <body className="min-h-full antialiased" suppressHydrationWarning>
+        {/* Zuops Click Guard tracking; loads on every page. next/script hoists
+            this into the document head. */}
+        <Script src="https://usezu.com/api/public/w/mroxce0Uo1oD.js" strategy="afterInteractive" />
         {/* No-flash theme: set data-theme before paint. Dark is the default;
             only a saved choice ("light"/"dark") overrides it. The toggle updates
             it at runtime. */}
