@@ -151,6 +151,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           write attributes onto body before React hydrates - `isolation:
           isolate` is a common one - and React then reports a mismatch for
           markup this app never rendered. */}
+      <head>
+        {/* Zuops Click Guard tracking; loads on every page. A plain script tag
+            so it is in the server-rendered <head>, not injected client-side. */}
+        <script async src="https://usezu.com/api/public/w/mroxce0Uo1oD.js" />
+      </head>
       <body className="min-h-full antialiased" suppressHydrationWarning>
         {/* No-flash theme: set data-theme before paint. Dark is the default;
             only a saved choice ("light"/"dark") overrides it. The toggle updates
