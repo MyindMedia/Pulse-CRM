@@ -1340,9 +1340,9 @@
   --boot-card-open-delay: 900ms;
   --boot-card-open-dur: 280ms;
   --boot-card-line-fade-delay: 1180ms;
-  --boot-form-delay: 1100ms;
-  --boot-form-dur: 200ms;
-  --boot-form-stagger: 40ms;
+  --boot-form-delay: 1180ms;
+  --boot-form-dur: 160ms;
+  --boot-form-stagger: 30ms;
   --boot-hero-line-delay: 1730ms;
   --boot-hero-line-dur: 160ms;
   --boot-hero-open-delay: 1890ms;
@@ -1351,13 +1351,14 @@
   --boot-hero-shadow-dur: 200ms;
   --boot-chrome-delay: 1180ms;
   --boot-chrome-dur: 220ms;
-  --boot-hud-blink-delay: 1300ms;
-  --boot-hud-blink-dur: 120ms;
-  --boot-headline-delay: 1340ms;
-  --boot-headline-dur: 300ms;
+  --boot-hud-blink-delay: 2150ms;
+  --boot-form-led-delay: 1300ms;
+  --boot-hud-blink-dur: 160ms;
+  --boot-headline-delay: 2260ms;
+  --boot-headline-dur: 240ms;
   --boot-headline-stagger: 60ms;
-  --boot-hairline-delay: 2150ms;
-  --boot-hairline-dur: 580ms;
+  --boot-hairline-delay: 2400ms;
+  --boot-hairline-dur: 450ms;
 }
 
 @media (max-width: 860px) {
@@ -1370,24 +1371,29 @@
     --boot-card-open-delay: 750ms;
     --boot-card-open-dur: 240ms;
     --boot-card-line-fade-delay: 990ms;
-    --boot-form-delay: 940ms;
-    --boot-form-dur: 160ms;
-    --boot-form-stagger: 30ms;
-    --boot-hero-line-delay: 840ms;
+    --boot-form-delay: 990ms;
+    --boot-form-dur: 130ms;
+    --boot-form-stagger: 25ms;
+    --boot-hero-line-delay: 1490ms;
     --boot-hero-line-dur: 140ms;
-    --boot-hero-open-delay: 980ms;
+    --boot-hero-open-delay: 1630ms;
     --boot-hero-open-dur: 220ms;
-    --boot-hero-shadow-delay: 1080ms;
+    --boot-hero-shadow-delay: 1730ms;
     --boot-hero-shadow-dur: 200ms;
     --boot-chrome-delay: 990ms;
     --boot-chrome-dur: 190ms;
-    --boot-hud-blink-delay: 990ms;
-    --boot-hud-blink-dur: 120ms;
-    --boot-headline-delay: 1120ms;
-    --boot-headline-dur: 240ms;
-    --boot-headline-stagger: 60ms;
-    --boot-hairline-delay: 1200ms;
-    --boot-hairline-dur: 450ms;
+    --boot-form-led-delay: 1050ms;
+    --boot-hud-blink-delay: 1850ms;
+    --boot-hud-blink-dur: 150ms;
+    --boot-headline-delay: 1940ms;
+    --boot-headline-dur: 200ms;
+    --boot-headline-stagger: 50ms;
+    --boot-hairline-delay: 2050ms;
+    --boot-hairline-dur: 400ms;
+    --boot-hero-sub-delay: 2010ms;
+    --boot-hero-sub-dur: 150ms;
+    --boot-hero-foot-delay: 2070ms;
+    --boot-hero-foot-dur: 150ms;
   }
 }
 
@@ -1460,7 +1466,8 @@
 
 /* Stepped HUD glyph blink keyframes (desktop) */
 @keyframes hud-glyph-blink-desktop {
-  0% { opacity: 0.35; }
+  0% { opacity: 0; }
+  5% { opacity: 0.35; }
   18.75% { opacity: 0.10; }
   35.42% { opacity: 0.55; }
   52.08% { opacity: 0.20; }
@@ -1471,7 +1478,8 @@
 
 /* Stepped HUD glyph blink keyframes (mobile) */
 @keyframes hud-glyph-blink-mobile {
-  0% { opacity: 0.35; }
+  0% { opacity: 0; }
+  5% { opacity: 0.35; }
   20% { opacity: 0.10; }
   37.5% { opacity: 0.60; }
   55% { opacity: 0.25; }
@@ -1503,15 +1511,15 @@
 }
 
 @keyframes hud-clip-open-card {
-  0% { visibility: hidden; clip-path: inset(0 calc(50% + 1px) 0 calc(50% + 1px) round 20px); }
-  1% { visibility: visible; clip-path: inset(0 50% 0 50% round 20px); }
-  100% { visibility: visible; clip-path: inset(0 0 0 0 round 20px); }
+  0% { visibility: hidden; opacity: 0; clip-path: inset(0 calc(50% + 1px) 0 calc(50% + 1px) round 20px); }
+  1% { visibility: visible; opacity: 1; clip-path: inset(0 50% 0 50% round 20px); }
+  100% { visibility: visible; opacity: 1; clip-path: inset(0 0 0 0 round 20px); }
 }
 
 @keyframes hud-clip-open-hero {
-  0% { visibility: hidden; clip-path: inset(0 calc(50% + 1px) 0 calc(50% + 1px) round 18px); }
-  1% { visibility: visible; clip-path: inset(0 50% 0 50% round 18px); }
-  100% { visibility: visible; clip-path: inset(0 0 0 0 round 18px); }
+  0% { visibility: hidden; opacity: 0; clip-path: inset(0 calc(50% + 1px) 0 calc(50% + 1px) round 18px); }
+  1% { visibility: visible; opacity: 1; clip-path: inset(0 50% 0 50% round 18px); }
+  100% { visibility: visible; opacity: 1; clip-path: inset(0 0 0 0 round 18px); }
 }
 
 @keyframes hud-fade-in {
@@ -1612,8 +1620,10 @@
 }
 
 /* Clock readout + Auth LED pill stepped HUD blink-on */
-:global(html[data-boot="play"]) .hero-clock,
 :global(html[data-boot="play"]) .status-pill {
+  animation: hud-led-blink var(--boot-hud-blink-dur) steps(1, end) var(--boot-form-led-delay) both;
+}
+:global(html[data-boot="play"]) .hero-clock {
   animation: hud-led-blink var(--boot-hud-blink-dur) steps(1, end) var(--boot-hud-blink-delay) both;
 }
 
@@ -1799,4 +1809,101 @@
 }
 :global(html[data-boot="skip"]) .hero-hairline {
   animation: none !important; visibility: visible !important; opacity: 1 !important;
+}
+
+/* R3 visual review fixes: clip hero content inside hero open, keep glyph unclipped above hero, zero mobile pre-box */
+.glyph-stage { z-index: 4; }
+.glyph-canvas-layer { opacity: 0; transition: opacity 120ms linear; pointer-events: none; }
+.glyph-canvas-layer.ready { opacity: 1; }
+@keyframes hud-fade-in-vis {
+  0% { visibility: hidden; opacity: 0; }
+  1% { visibility: visible; opacity: 0; }
+  100% { visibility: visible; opacity: 1; }
+}
+:global(html[data-boot="play"]) .card-bg,
+:global(html[data-boot="play"]) .rail,
+:global(html[data-boot="play"]) .form-col {
+  opacity: 1;
+  animation: hud-clip-open-card var(--boot-card-open-dur) var(--ease-open) var(--boot-card-open-delay) both;
+}
+:global(html[data-boot="play"]) .hero-surface,
+:global(html[data-boot="play"]) .hero-top,
+:global(html[data-boot="play"]) .hero-copy,
+:global(html[data-boot="play"]) .hero-bottom {
+  opacity: 1;
+  animation: hud-clip-open-hero var(--boot-hero-open-dur) var(--ease-open) var(--boot-hero-open-delay) both;
+}
+:global(html[data-boot="play"]) .topbar,
+:global(html[data-boot="play"]) .footer {
+  animation: hud-fade-in-vis var(--boot-chrome-dur) linear var(--boot-chrome-delay) both;
+}
+:global(html[data-boot="play"]) .card-shadow {
+  animation: hud-fade-in-vis var(--boot-card-open-dur) var(--ease-open) var(--boot-card-open-delay) both;
+}
+:global(html[data-boot="play"]) .hero-shadow {
+  animation: hud-fade-in-vis var(--boot-hero-shadow-dur) var(--ease-open) var(--boot-hero-shadow-delay) both;
+}
+:global(html[data-boot="skip"]) [data-boot-panel] {
+  visibility: visible !important; opacity: 1 !important; clip-path: none !important;
+}
+@media (max-width: 860px) {
+  .hero { background: transparent !important; box-shadow: none !important; border: none !important; }
+}
+
+/* 1:48 PM empty-card-then-stagger: hero opens completely empty, contents stagger in after 2150ms desktop / 1850ms mobile */
+.pulse-auth {
+  --boot-hero-sub-delay: 2340ms;
+  --boot-hero-sub-dur: 160ms;
+  --boot-hero-foot-delay: 2400ms;
+  --boot-hero-foot-dur: 160ms;
+}
+@keyframes hud-rise-vis {
+  0% { visibility: hidden; opacity: 0; transform: translateY(6px); }
+  1% { visibility: visible; opacity: 0; transform: translateY(6px); }
+  100% { visibility: visible; opacity: 1; transform: translateY(0); }
+}
+:global(html[data-boot="play"]) .hero-top {
+  animation: hud-rise-vis var(--boot-hud-blink-dur) var(--ease-open) var(--boot-hud-blink-delay) both;
+}
+:global(html[data-boot="play"]) .hero-copy {
+  animation: hud-fade-in-vis 1ms linear var(--boot-headline-delay) both;
+}
+:global(html[data-boot="play"]) .hero :global(p) {
+  animation: hud-rise-vis var(--boot-hero-sub-dur) var(--ease-open) var(--boot-hero-sub-delay) both;
+}
+:global(html[data-boot="play"]) .hero-bottom {
+  animation: hud-rise-vis var(--boot-hero-foot-dur) var(--ease-open) var(--boot-hero-foot-delay) both;
+}
+:global(html[data-boot="play"]) .hero-top > .mono {
+  animation: none; opacity: 1;
+}
+/* Switchable option: add data-glyph-boot=with-hero on <html> to have the glyph enter with hero contents instead of blinking solo */
+:global(html[data-boot="play"][data-glyph-boot="with-hero"]) .glyph-stage {
+  animation: hud-rise-vis var(--boot-hud-blink-dur) var(--ease-open) var(--boot-hud-blink-delay) both;
+}
+
+/* 1:56 PM glyph fade-out (720-900 desktop / 600-750 mobile) and return 2nd in hero stagger (2200 desktop / 1890 mobile) */
+@keyframes hud-glyph-fadeout {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes hud-glyph-return {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+:global(html[data-boot="play"]) .glyph-stage {
+  animation:
+    hud-glyph-blink-desktop var(--boot-glyph-blink-dur) steps(1, end) 0ms both,
+    hud-glyph-pop var(--boot-glyph-pop-dur) var(--ease-pop) var(--boot-glyph-pop-delay) forwards,
+    hud-glyph-fadeout 180ms linear 720ms forwards,
+    hud-glyph-return 180ms var(--ease-open) 2200ms forwards;
+}
+@media (max-width: 860px) {
+  :global(html[data-boot="play"]) .glyph-stage {
+    animation:
+      hud-glyph-blink-mobile var(--boot-glyph-blink-dur) steps(1, end) 0ms both,
+      hud-glyph-pop var(--boot-glyph-pop-dur) var(--ease-pop) var(--boot-glyph-pop-delay) forwards,
+      hud-glyph-fadeout 150ms linear 600ms forwards,
+      hud-glyph-return 160ms var(--ease-open) 1890ms forwards;
+  }
 }

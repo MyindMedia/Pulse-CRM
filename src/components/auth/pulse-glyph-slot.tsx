@@ -27,6 +27,17 @@ const LOGO_VIEWBOX = `${LOGO_BOUNDS.x - 16} ${LOGO_BOUNDS.y - 16} ${LOGO_BOUNDS.
 
 const PulseGlyphScene = dynamic(() => import("./pulse-glyph-scene"), { ssr: false });
 
+function isLowPowerOrMobile(): boolean {
+  if (typeof window === "undefined") return true;
+  if (window.innerWidth <= 860) return true;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return true;
+  const nav = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
+  if (nav.connection?.saveData) return true;
+  if (typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4) return true;
+  if (typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 4) return true;
+  return false;
+}
+
 function hasWebGL(): boolean {
   try {
     const c = document.createElement("canvas");
@@ -47,9 +58,9 @@ interface PulseGlyphSlotProps {
  *  and permanently when WebGL is unavailable or prefers-reduced-motion is set. */
 function StaticGlyphPoster() {
   return (
-    <div className="glyph-poster" aria-hidden="true">
+    <div className={cx("glyph-poster")} aria-hidden="true">
       <svg
-        className="glyph-poster-svg"
+        className={cx("glyph-poster-svg")}
         viewBox={LOGO_VIEWBOX}
         preserveAspectRatio="xMidYMid meet"
         data-logo-source="src/components/brand/pulse-logo-data.ts"
@@ -66,12 +77,6 @@ function StaticGlyphPoster() {
             <stop offset="100%" stopColor="#5E4400" />
           </linearGradient>
         </defs>
-        {/* Soft cast contact shadow on the charcoal slab */}
-        <g transform="translate(22 34)" opacity="0.46">
-          {OUTLINE_LOOPS.map((d, i) => (
-            <path key={"sh-" + i} d={d} fill="#000000" fillRule="nonzero" />
-          ))}
-        </g>
         {/* Extruded 3D thickness edge */}
         <g transform="translate(10 12)">
           {OUTLINE_LOOPS.map((d, i) => (
@@ -97,14 +102,14 @@ export function PulseGlyphSlot({
 }: PulseGlyphSlotProps) {
   const [mount3D, setMount3D] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
-  const [heroOpened, setHeroOpened] = useState(() => {
-    if (typeof document === "undefined") return true;
-    return document.documentElement.getAttribute("data-boot") !== "play";
-  });
+  const [heroOpened, setHeroOpened] = useState(false);
   useEffect(() => {
     const root = document.documentElement;
-    if (root.getAttribute("data-boot") !== "play") return;
-    const delay = window.innerWidth <= 860 ? 1850 : 2150;
+    if (root.getAttribute("data-boot") !== "play") {
+      const raf = requestAnimationFrame(() => setHeroOpened(true));
+      return () => cancelAnimationFrame(raf);
+    }
+    const delay = window.innerWidth <= 860 ? 2050 : 2400;
     const timer = window.setTimeout(() => setHeroOpened(true), delay);
     const obs = new MutationObserver(() => {
       if (root.getAttribute("data-boot") !== "play") setHeroOpened(true);
@@ -113,38 +118,39 @@ export function PulseGlyphSlot({
     return () => { window.clearTimeout(timer); obs.disconnect(); };
   }, []);
 
-  const reducedSync = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-  const shouldUseStatic = disable3D || reducedMotion || reducedSync;
+  const shouldUseStatic = disable3D || reducedMotion || isLowPowerOrMobile();
 
   useEffect(() => {
     if (shouldUseStatic) return;
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     if (!hasWebGL()) return;
 
-    // Lazy-load the R3F chunk after first paint / idle so the form paints first
+    // Defer 3D chunk import until after the form panel is interactive (1180ms desktop) inside requestIdleCallback
+    // so it downloads during the pause without blocking LCP or TBT; on repeat visits, import only after idle.
     let cancelled = false;
-    const schedule = () => {
-      if (!cancelled) setMount3D(true);
-    };
-
+    const schedule = () => { if (!cancelled) setMount3D(true); };
     let idleId: number | null = null;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    const rafId = requestAnimationFrame(() => {
+    let timerId: number | null = null;
+    const queueIdle = (timeout: number) => {
       if ("requestIdleCallback" in window) {
         idleId = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
-          .requestIdleCallback(schedule, { timeout: 120 });
+          .requestIdleCallback(schedule, { timeout });
       } else {
-        timerId = setTimeout(schedule, 60);
+        timerId = globalThis.setTimeout(schedule, Math.min(timeout, 250)) as unknown as number;
       }
-    });
-
+    };
+    const isBootPlay = document.documentElement.getAttribute("data-boot") === "play";
+    if (isBootPlay) {
+      timerId = globalThis.setTimeout(() => queueIdle(600), 1180) as unknown as number;
+    } else {
+      queueIdle(1500);
+    }
     return () => {
       cancelled = true;
-      cancelAnimationFrame(rafId);
       if (idleId !== null && "cancelIdleCallback" in window) {
         (window as unknown as { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(idleId);
       }
-      if (timerId !== null) clearTimeout(timerId);
+      if (timerId !== null) globalThis.clearTimeout(timerId);
     };
   }, [shouldUseStatic]);
 

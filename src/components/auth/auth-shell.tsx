@@ -181,7 +181,7 @@ export function AuthShell({
     <div className={cx("pulse-auth")} id="app" data-theme={theme}>
       <div className={cx("studio-backdrop")} data-studio-backdrop="" aria-hidden="true" />
 
-      <header className={cx("topbar")}>
+      <header className={cx("topbar")} data-boot-panel="">
         <div className={cx("brand")}>
           <span className={cx(theme === "light" && "brand-logo-light")}>
             <SignInBrand />
@@ -212,12 +212,12 @@ export function AuthShell({
       <main>
         <div className={cx("stage")} ref={tiltStageRef}>
           <section className={cx("card")} aria-label="Pulse OS sign-in" ref={tiltCardRef}>
-            <div className={cx("card-shadow")} aria-hidden="true" ref={tiltShadowRef} />
-            <div className={cx("card-bg")} aria-hidden="true" />
-            <div className={cx("card-line", "card-line-l")} aria-hidden="true" />
-            <div className={cx("card-line", "card-line-r")} aria-hidden="true" />
+            <div className={cx("card-shadow")} data-boot-panel="" aria-hidden="true" ref={tiltShadowRef} />
+            <div className={cx("card-bg")} data-boot-panel="" aria-hidden="true" />
+            <div className={cx("card-line", "card-line-l")} data-boot-panel="" aria-hidden="true" />
+            <div className={cx("card-line", "card-line-r")} data-boot-panel="" aria-hidden="true" />
 
-            <nav className={cx("rail")} aria-label="Account access">
+            <nav className={cx("rail")} data-boot-panel="" aria-label="Account access">
               <div className={cx("rail-mark")} aria-hidden="true">
                 <PulseGlyph />
               </div>
@@ -268,10 +268,10 @@ export function AuthShell({
             </nav>
 
             <div className={cx("hero")} ref={tiltHeroRef}>
-              <div className={cx("hero-shadow")} aria-hidden="true" />
-              <div className={cx("hero-line", "hero-line-l")} aria-hidden="true" />
-              <div className={cx("hero-line", "hero-line-r")} aria-hidden="true" />
-              <div className={cx("hero-surface")} aria-hidden="true">
+              <div className={cx("hero-shadow")} data-boot-panel="" aria-hidden="true" />
+              <div className={cx("hero-line", "hero-line-l")} data-boot-panel="" aria-hidden="true" />
+              <div className={cx("hero-line", "hero-line-r")} data-boot-panel="" aria-hidden="true" />
+              <div className={cx("hero-surface")} data-boot-panel="" aria-hidden="true">
                 <span className={cx("hero-corner", "tl")} />
                 <span className={cx("hero-corner", "tr")} />
                 <span className={cx("hero-corner", "bl")} />
@@ -283,7 +283,7 @@ export function AuthShell({
                   mobile. Decorative only; sits on the hero surface and moves
                   with its translateZ lift. */}
               <svg
-                className={cx("hero-hairline")}
+                className={cx("hero-hairline")} data-boot-panel=""
                 aria-hidden="true"
                 focusable="false"
               >
@@ -297,7 +297,7 @@ export function AuthShell({
                   strokeDasharray="1 1"
                 />
               </svg>
-              <div className={cx("hero-top")}>
+              <div className={cx("hero-top")} data-boot-panel="">
                 <span className={cx("mono")}>Pulse OS / Studio access</span>
                 {/* Pass 3b: live local-time pill replaces the static status dot. */}
                 <span className={cx("hero-clock", "mono")} suppressHydrationWarning>
@@ -310,7 +310,7 @@ export function AuthShell({
                 resting={glyphResting || !bootSettled}
                 disable3D={!show3DGlyph}
               />
-              <div className={cx("hero-copy")}>
+              <div className={cx("hero-copy")} data-boot-panel="">
                 <h1>
                   <span className={cx("line-mask")}>
                     <span className={cx("line", "line-one")}>Sign in to</span>
@@ -321,7 +321,7 @@ export function AuthShell({
                 </h1>
                 <p>Bookings, rooms, and sessions in one workspace.</p>
               </div>
-              <div className={cx("hero-bottom")}>
+              <div className={cx("hero-bottom")} data-boot-panel="">
                 <span className={cx("mono")}>Studio operating system</span>
                 <nav aria-label="Legal">
                   <a href="/terms">Terms</a>
@@ -330,7 +330,7 @@ export function AuthShell({
               </div>
             </div>
 
-            <div className={cx("form-col")}>
+            <div className={cx("form-col")} data-boot-panel="">
               <div className={cx("form-inner")}>
                 <div
                   hidden={showInvitation && !parentDriven}
@@ -365,7 +365,7 @@ export function AuthShell({
         </div>
       </main>
 
-      <footer className={cx("footer")}>
+      <footer className={cx("footer")} data-boot-panel="">
         <span>Pulse OS, the studio operating system</span>
         <span>Same account on the web and in the Pulse app.</span>
       </footer>
