@@ -1,13 +1,28 @@
 "use client";
 
 import { useEffect } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { SignIn } from "@clerk/nextjs";
-import { clerkAppearance } from "@/lib/clerk-appearance";
-import { SignInBrand } from "@/components/shell/sign-in-brand";
+import { AuthShell } from "@/components/auth/auth-shell";
+import { cx } from "@/components/auth/styles";
 import { wipeBootSnapshots } from "@/lib/boot-snapshot";
 
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
+// Loaded only when Clerk is configured, so demo mode never pulls in Clerk.
+const CustomSignIn = dynamic(
+  () => import("@/components/auth/sign-in-flow").then((mod) => mod.CustomSignIn),
+  {
+    ssr: false,
+    loading: () => (
+      <div aria-hidden>
+        <p className={cx("kicker", "mono")}>Pulse OS</p>
+        <h2>Sign in</h2>
+        <p className={cx("sub")}>Loading sign-in...</p>
+      </div>
+    ),
+  },
+);
 
 /* Studio owners sign in here once Clerk is configured. With no Clerk key
    the app runs in demo mode and no sign-in is required. */
@@ -17,36 +32,28 @@ export default function SignInPage() {
   useEffect(() => {
     if (CLERK_ENABLED) wipeBootSnapshots();
   }, []);
+
+  if (CLERK_ENABLED) {
+    return (
+      <AuthShell>
+        <CustomSignIn />
+      </AuthShell>
+    );
+  }
+
   return (
-    <div className="relative grid min-h-dvh place-items-center bg-ink p-6">
-      {/* Aurora backdrop - the glass sign-in card refracts these drifting
-          blobs; without them backdrop-blur reads as flat paint. */}
-      <div aria-hidden className="app-bloom" />
-      <div className="relative flex w-full max-w-md flex-col items-center gap-6">
-        <SignInBrand />
-        {CLERK_ENABLED ? (
-          <SignIn
-            appearance={clerkAppearance}
-            signUpUrl="/sign-up"
-            fallbackRedirectUrl="/dashboard"
-          />
-        ) : (
-          <div className="space-y-3 text-center">
-            <p className="overline">Pulse · demo mode</p>
-            <h1 className="font-grotesk text-2xl font-bold text-bone">No sign-in required</h1>
-            <p className="text-sm text-steel">
-              Clerk is not configured, so Pulse is running in demo mode. Add your Clerk keys to
-              enable real studio logins - see CLERK-SETUP.md.
-            </p>
-            <Link
-              href="/dashboard"
-              className="inline-block text-sm font-medium text-gold hover:underline"
-            >
-              Continue to the dashboard
-            </Link>
-          </div>
-        )}
+    <AuthShell>
+      <div>
+        <p className={cx("kicker", "mono")}>Pulse · demo mode</p>
+        <h2>No sign-in required</h2>
+        <p className={cx("sub")}>
+          Clerk is not configured, so Pulse is running in demo mode. Add your Clerk keys to
+          enable real studio logins - see CLERK-SETUP.md.
+        </p>
+        <Link href="/dashboard" className={cx("primary")}>
+          Continue to the dashboard
+        </Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }
