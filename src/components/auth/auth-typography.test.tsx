@@ -74,7 +74,7 @@ describe("sign-in typography", () => {
       "@media (min-width:740px) and (max-width:819px){.hero :global(h1){font-size:34px;line-height:35px}}",
     );
     expect(rootHeadings.join(";")).toContain("font-size:44px;line-height:46px");
-    expect(rootHeadings.join(";")).toContain("font-size:40px;line-height:42px");
+    expect(rootHeadings.join(";")).toContain("font-size:34px;line-height:36px");
     expect(rules(".hero :global(h1) :global(br)")).toEqual(["display:revert"]);
   });
 });

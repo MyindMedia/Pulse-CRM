@@ -55,113 +55,11 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-function prefersReducedTransparency(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-transparency: reduce)").matches
-  );
-}
-
-function isChromium(): boolean {
-  if (typeof navigator === "undefined") return true;
-  const ua = navigator.userAgent;
-  return /chrome|chromium|crios|edg|edga/i.test(ua) && !/firefox|fxia/i.test(ua);
-}
-
-/**
- * Rounded-rect SDF bezel displacement map (library 08, LiquidGlass.tsx method).
- * Mirrors optical-reference.js: refraction offsets encoded in R/G channels.
- */
-function lgDisplacementMap(
-  w: number,
-  h: number,
-  radius: number,
-  bezel: number
-): string | null {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext("2d");
-  if (!ctx) return null;
-  const img = ctx.createImageData(w, h);
-  const d = img.data;
-  const hw = w / 2;
-  const hh = h / 2;
-  const sdf = (x: number, y: number): number => {
-    const qx = Math.abs(x - hw) - hw + radius;
-    const qy = Math.abs(y - hh) - hh + radius;
-    return (
-      Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) +
-      Math.min(Math.max(qx, qy), 0) -
-      radius
-    );
-  };
-  const ior = 1.5;
-  const eta = 1 / ior;
-  const thick = bezel * 2.2;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const px = x + 0.5;
-      const py = y + 0.5;
-      const sd = sdf(px, py);
-      const i = (y * w + x) * 4;
-      let dx = 0;
-      let dy = 0;
-      if (sd < 0 && -sd < bezel) {
-        const gx = sdf(px + 1, py) - sdf(px - 1, py);
-        const gy = sdf(px, py + 1) - sdf(px, py - 1);
-        const gl = Math.hypot(gx, gy) || 1;
-        const nx = gx / gl;
-        const ny = gy / gl;
-        const t = 1 - -sd / bezel; // 1 at edge, 0 at inner bezel limit
-        const slope = t / Math.sqrt(Math.max(1e-4, 1 - t * t)); // circular convex bezel
-        // surface normal tilts outward with slope; refract straight view ray
-        let sx = nx * slope;
-        let sy = ny * slope;
-        let sz = 1;
-        const sl = Math.hypot(sx, sy, sz);
-        sx /= sl;
-        sy /= sl;
-        sz /= sl;
-        const cosI = sz;
-        const k = 1 - eta * eta * (1 - cosI * cosI);
-        if (k >= 0) {
-          const cosT = Math.sqrt(k);
-          const f = eta * cosI - cosT;
-          const rx = f * sx;
-          const ry = f * sy;
-          const rz = f * sz - eta;
-          if (rz < 0) {
-            const travel = thick / -rz;
-            dx = rx * travel;
-            dy = ry * travel;
-          }
-        }
-      }
-      // dome magnification: pull interior samples slightly toward centre
-      if (sd < 0) {
-        dx += (hw - px) * 0.06;
-        dy += (hh - py) * 0.06;
-      }
-      d[i] = Math.max(0, Math.min(255, Math.round(128 + dx * 4)));
-      d[i + 1] = Math.max(0, Math.min(255, Math.round(128 + dy * 4)));
-      d[i + 2] = 128;
-      d[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return c.toDataURL("image/png");
-}
-
 interface SlotRefs {
   slot: HTMLDivElement;
   box: HTMLDivElement;
   boxInner: HTMLDivElement;
   surface: HTMLDivElement;
-  refract: HTMLDivElement;
-  glow: HTMLDivElement;
-  sweep: HTMLDivElement;
-  lens: HTMLDivElement;
   digit: HTMLSpanElement;
   caret: HTMLSpanElement;
   dot: HTMLDivElement;
@@ -172,8 +70,6 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
   const uid = useId();
   const feedbackId = `otp-feedback-${uid}`;
   const alertId = `otp-alert-${uid}`;
-  const mapId = `lgOtpMap-${uid}`;
-  const filterId = "lgOtpLens"; // CSS keys off this exact id
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -182,8 +78,6 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
   const slotRefs = useRef<SlotRefs[]>([]);
   const animsRef = useRef<Anim[]>([]);
   const timersRef = useRef<number[]>([]);
-  const lgLastRef = useRef("");
-  const lgMapCacheRef = useRef(new Map<string, string>());
   const prevLenRef = useRef(0);
   const prevPhaseRef = useRef<OtpPhase>(phase);
   const successStartedRef = useRef(false);
@@ -243,76 +137,6 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
     return () => mq.removeEventListener("change", onChange);
   }, [clearAnims, clearTimers]);
 
-  // Displacement map: regenerate on mount and whenever the stage resizes.
-  const refreshLens = useCallback(() => {
-    const first = slotRefs.current[0];
-    if (!first) return;
-    const r = first.surface.getBoundingClientRect();
-    let w = Math.round(r.width);
-    let h = Math.round(r.height);
-    if (!w || !h) {
-      w = 73;
-      h = 76;
-    }
-    const key = `${w}x${h}`;
-    if (key === lgLastRef.current) return;
-    lgLastRef.current = key;
-    const radius = Math.min(14.4, w / 2, h / 2);
-    const bezel = Math.max(7, Math.round(Math.min(w, h) * 0.26));
-    const cacheKey = `${w * 2}x${h * 2}x${radius * 2}x${bezel * 2}`;
-    let url = lgMapCacheRef.current.get(cacheKey);
-    if (!url) {
-      const generated = lgDisplacementMap(
-        w * 2,
-        h * 2,
-        radius * 2,
-        bezel * 2
-      );
-      if (!generated) return;
-      url = generated;
-      lgMapCacheRef.current.set(cacheKey, url);
-    }
-    const img = document.getElementById(mapId) as
-      | (SVGFEImageElement & { x?: unknown })
-      | null;
-    const filter = document.getElementById(filterId);
-    if (img) {
-      img.setAttribute("href", url);
-      img.setAttributeNS("http://www.w3.org/1999/xlink", "href", url);
-      img.setAttribute("width", String(w));
-      img.setAttribute("height", String(h));
-    }
-    if (filter) {
-      filter.setAttribute("width", String(w));
-      filter.setAttribute("height", String(h));
-    }
-    document.documentElement.style.setProperty("--lg-ready", "1");
-  }, [mapId]);
-
-  useEffect(() => {
-    refreshLens();
-    const stage = stageRef.current;
-    if (!stage || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => refreshLens());
-    ro.observe(stage);
-    return () => ro.disconnect();
-  }, [refreshLens]);
-
-  // Non-Chromium fallback: plain backdrop blur instead of SVG displacement.
-  useEffect(() => {
-    if (isChromium() || prefersReducedTransparency()) return;
-    for (const s of slotRefs.current) {
-      // Animate the mounted glass elements directly, without rerendering.
-      // eslint-disable-next-line react-hooks/immutability
-      s.refract.style.backdropFilter =
-        "blur(1.2px) saturate(190%) brightness(1.08)";
-      s.refract.style.setProperty(
-        "-webkit-backdrop-filter",
-        "blur(1.2px) saturate(190%) brightness(1.08)",
-      );
-    }
-  }, []);
-
   // Beat 1: entrance stagger, runs on mount regardless of phase.
   useEffect(() => {
     if (prefersReducedMotion() || typeof Element === "undefined" || !Element.prototype.animate) {
@@ -337,7 +161,7 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reduced]);
 
-  // Beat 2: per-digit pop + sweep when a new digit appears.
+  // Beat 2: per-digit pop when a new digit appears.
   useEffect(() => {
     const prev = prevLenRef.current;
     prevLenRef.current = digits.length;
@@ -354,28 +178,6 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
         s.boxInner.animate(
           [{ transform: "scale(1.04)" }, { transform: "scale(1)" }],
           { duration: 320, easing: EASE_OUT, fill: "both", delay: order * 25 }
-        )
-      );
-      track(
-        s.sweep.animate(
-          [
-            { opacity: 0, transform: "translateX(-100%) skewX(-12deg)" },
-            { opacity: 1, offset: 0.4 },
-            { opacity: 0, transform: "translateX(100%) skewX(-12deg)" },
-          ],
-          { duration: 420, easing: "linear", fill: "both", delay: order * 25 }
-        )
-      );
-      track(
-        s.glow.animate(
-          [{ opacity: 0 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }],
-          { duration: 420, easing: "linear", fill: "both", delay: order * 25 }
-        )
-      );
-      track(
-        s.lens.animate(
-          [{ opacity: 0 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }],
-          { duration: 420, easing: "linear", fill: "both", delay: order * 25 }
         )
       );
     }
@@ -588,10 +390,6 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
             box: q("box"),
             boxInner: q("box-inner"),
             surface: q("box-surface"),
-            refract: q("lg-refract"),
-            glow: q("glow"),
-            sweep: q("sweep"),
-            lens: q("lens"),
             digit: q("digit") as HTMLSpanElement,
             caret: q("caret") as HTMLSpanElement,
             dot: q("dot"),
@@ -608,17 +406,11 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
         <div className={cx("box")} data-otp="box">
           <div className={cx("box-inner")} data-otp="box-inner">
             <div className={cx("box-surface")} data-otp="box-surface">
-              <div className={cx("lg-refract")} data-otp="lg-refract" />
-              <div className={cx("lg-tint")} data-otp="lg-tint" />
-              <div className={cx("lg-bevel")} data-otp="lg-bevel" />
-              <div className={cx("lg-glint")} data-otp="lg-glint" />
-              <div className={cx("lg-rim")} data-otp="lg-rim" />
               <div className={cx("active-rim")} data-otp="active-rim" />
               <div className={cx("glow")} data-otp="glow" />
               <div className={cx("sweep-clip")} data-otp="sweep-clip">
                 <div className={cx("sweep")} data-otp="sweep" />
               </div>
-              <div className={cx("lens")} data-otp="lens" />
               <div className={cx("error-rim")} data-otp="error-rim" />
             </div>
             <span className={cx("digit")} data-otp="digit">
@@ -644,51 +436,6 @@ export function OtpInput(props: OtpInputProps): React.JSX.Element {
         )}
         ref={stageRef}
       >
-        <svg
-          className={cx("lg-defs")}
-          width="0"
-          height="0"
-          aria-hidden="true"
-          focusable="false"
-          style={{ position: "absolute" }}
-        >
-          <defs>
-            <filter
-              id={filterId}
-              filterUnits="userSpaceOnUse"
-              x="0"
-              y="0"
-              width="73"
-              height="76"
-              colorInterpolationFilters="sRGB"
-            >
-              <feImage
-                id={mapId}
-                href=""
-                x="0"
-                y="0"
-                width="73"
-                height="76"
-                preserveAspectRatio="none"
-                result="lgmap"
-              />
-              <feDisplacementMap
-                in="SourceGraphic"
-                in2="lgmap"
-                scale="16"
-                xChannelSelector="R"
-                yChannelSelector="G"
-                result="lgR"
-              />
-            </filter>
-          </defs>
-        </svg>
-        <div className={cx("otp-caustic")} aria-hidden="true">
-          <i />
-          <i />
-          <i />
-          <i />
-        </div>
         <div className={cx("otp-row")} ref={rowRef} aria-hidden="true">
           {slots}
         </div>

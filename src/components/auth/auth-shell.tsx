@@ -5,8 +5,11 @@ import { SignInBrand } from "@/components/shell/sign-in-brand";
 import { LOGO_BOUNDS, LOGO_GOLD, OUTLINE_LOOPS } from "@/components/brand/pulse-logo-data";
 import { useTheme } from "@/lib/use-theme";
 import { cx } from "@/components/auth/styles";
+import { useAuthTilt, type GlyphParallaxTarget } from "@/components/auth/auth-tilt";
+import { PulseGlyphSlot } from "@/components/auth/pulse-glyph-slot";
 
 const LOGO_VIEWBOX = `${LOGO_BOUNDS.x} ${LOGO_BOUNDS.y} ${LOGO_BOUNDS.width} ${LOGO_BOUNDS.height}`;
+const BOOT_GLYPH_VIEWBOX = `${LOGO_BOUNDS.x - 16} ${LOGO_BOUNDS.y - 16} ${LOGO_BOUNDS.width + 32} ${LOGO_BOUNDS.height + 32}`;
 
 /** The gold Pulse glyph, drawn from the canonical outline data. Never redrawn
     or substituted; the viewBox comes straight from LOGO_BOUNDS. */
@@ -31,13 +34,109 @@ export function AuthShell({
   children,
   invitation,
   onInvitation,
+  show3DGlyph = false,
 }: {
   children: React.ReactNode;
   invitation?: boolean;
   onInvitation?: (value: boolean) => void;
+  /** Mount the WebGL glyph scene; without it the slot stays on the static poster. */
+  show3DGlyph?: boolean;
 }): React.JSX.Element {
   const { theme, toggle } = useTheme();
+  React.useEffect(() => {
+    const d = document.documentElement;
+    const syncBg = () => {
+      if (d.getAttribute("data-theme") === "light" || theme === "light") {
+        d.style.removeProperty("--studio-bg-url");
+      } else {
+        const bg = window.innerWidth >= 861 ? "/assets/studio-bg-desktop.webp" : "/assets/studio-bg-mobile.webp";
+        d.style.setProperty("--studio-bg-url", `url("${bg}")`);
+      }
+    };
+    syncBg();
+    window.addEventListener("resize", syncBg);
+    return () => window.removeEventListener("resize", syncBg);
+  }, [theme]);
   const [inviteOpen, setInviteOpen] = React.useState(Boolean(invitation));
+
+  /* Pass 3b: live local-time clock in the hero. Empty string on the server so
+     SSR markup matches; the interval fills it in client-side only. */
+  const [clockText, setClockText] = React.useState("--:--");
+  React.useEffect(() => {
+    const format = () => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm}`;
+    };
+    setClockText(format());
+    const timer = window.setInterval(() => setClockText(format()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  /* Pass 3b: shared parallax target and resting state for the 3D glyph. The
+     tilt hook writes the target and announces resting transitions; the glyph
+     slot consumes them. */
+  const parallaxRef = React.useRef<GlyphParallaxTarget>({ nx: 0, ny: 0, active: false });
+  const [glyphResting, setGlyphResting] = React.useState(true);
+
+  /* HUD boot load sequence orchestration (Monolith v3):
+     - Pointer parallax stays gated until boot settles (2300ms desktop / 1900ms mobile).
+     - Any early keydown, pointerdown, or focusin on the form jumps to end state in 200ms. */
+  const [bootSettled, setBootSettled] = React.useState(true);
+  React.useEffect(() => {
+    const root = document.documentElement;
+    const mode = root.getAttribute("data-boot");
+    if (mode !== "play") {
+      setBootSettled(true);
+      return;
+    }
+    setBootSettled(false);
+    const isMobile = window.innerWidth <= 860;
+    const settleMs = isMobile ? 1900 : 2300;
+    let done = false;
+    const finish = (nextMode: "done" | "skip") => {
+      if (done) return;
+      done = true;
+      root.setAttribute("data-boot", nextMode);
+      setBootSettled(true);
+    };
+    const timer = window.setTimeout(() => finish("done"), settleMs);
+    const onEarlyKey = () => finish("skip");
+    const onEarlyPointer = () => finish("skip");
+    const onEarlyFocus = () => finish("skip");
+    const cardEl = tiltCardRef.current;
+    window.addEventListener("keydown", onEarlyKey, { once: true });
+    cardEl?.addEventListener("pointerdown", onEarlyPointer, { once: true });
+    cardEl?.addEventListener("focusin", onEarlyFocus, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onEarlyKey);
+      cardEl?.removeEventListener("pointerdown", onEarlyPointer);
+      cardEl?.removeEventListener("focusin", onEarlyFocus);
+    };
+  }, []);
+
+  /* Pass 5: optional pointer tilt and parallax (spec 4.6). The hook writes
+     transforms only, is gated to fine pointers above 739px, and stays off
+     under reduced motion or forced colors. Presentation only; no Clerk,
+     sign-in-flow, or layout logic is touched. */
+  const tiltStageRef = React.useRef<HTMLDivElement | null>(null);
+  const tiltCardRef = React.useRef<HTMLElement | null>(null);
+  const tiltHeroRef = React.useRef<HTMLDivElement | null>(null);
+  const tiltShadowRef = React.useRef<HTMLDivElement | null>(null);
+  useAuthTilt(
+    {
+      stage: tiltStageRef,
+      card: tiltCardRef,
+      hero: tiltHeroRef,
+      shadow: tiltShadowRef,
+    },
+    {
+      parallaxRef,
+      onRestingChange: setGlyphResting,
+    },
+  );
 
   // The prop wins when the parent drives it; otherwise the rail buttons own it.
   React.useEffect(() => {
@@ -46,6 +145,34 @@ export function AuthShell({
 
   const showInvitation = invitation ?? inviteOpen;
 
+  /* Pass 6: when the parent drives the pane (the /sign-up and /invite/[token]
+     pages pass `invitation`), the page's own children render in the invitation
+     pane instead of the built-in trial panel. The rail buttons still own the
+     pane when no prop is passed, so the sign-in flow is unchanged. */
+  const parentDriven = invitation !== undefined;
+
+  /* Presentation-only direction tracking for the rail invitation panel reveal
+     (spec 6): the panel enters from +8px when it opens, the sign-in form enters
+     from -8px when the user goes back. State is adjusted during render (the
+     documented "adjusting state when a prop changes" pattern) so the committed
+     markup carries the reveal class in the same commit that toggles `hidden`;
+     `entered` stays false on the first paint so the load sequence stays in
+     charge. No logic, handlers, or Clerk wiring are touched. */
+  const [inviteReveal, setInviteReveal] = React.useState<{
+    prev: boolean;
+    entered: boolean;
+    dir: "forward" | "back";
+  }>({ prev: showInvitation, entered: false, dir: "forward" });
+  if (inviteReveal.prev !== showInvitation) {
+    setInviteReveal({
+      prev: showInvitation,
+      entered: true,
+      dir: showInvitation ? "forward" : "back",
+    });
+  }
+  const inviteEntered = inviteReveal.entered;
+  const inviteDir = inviteReveal.dir;
+
   const setInvitation = (value: boolean) => {
     setInviteOpen(value);
     onInvitation?.(value);
@@ -53,20 +180,42 @@ export function AuthShell({
 
   return (
     <div className={cx("pulse-auth")} id="app" data-theme={theme}>
-      <div className={cx("backdrop")} aria-hidden="true">
-        <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none">
-          <g stroke="var(--pulse-brand)" opacity=".13">
-            <ellipse cx="120" cy="760" rx="420" ry="420" />
-            <ellipse cx="120" cy="760" rx="480" ry="480" />
-            <ellipse cx="120" cy="760" rx="540" ry="540" />
-            <ellipse cx="1390" cy="100" rx="300" ry="300" />
-            <ellipse cx="1390" cy="100" rx="360" ry="360" />
-            <ellipse cx="1390" cy="100" rx="420" ry="420" />
-          </g>
-        </svg>
+      <div className={cx("studio-backdrop")} data-studio-backdrop="" aria-hidden="true" />
+      <div className={cx("boot-glyph-overlay")} data-boot-glyph="" aria-hidden="true">
+        <div className={cx("boot-glyph-mark")}>
+          <svg
+            className={cx("boot-glyph-svg")}
+            viewBox={BOOT_GLYPH_VIEWBOX}
+            preserveAspectRatio="xMidYMid meet"
+            data-logo-source="src/components/brand/pulse-logo-data.ts"
+          >
+            <defs>
+              <linearGradient id="pulseBootGoldBevel" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF0A6" />
+                <stop offset="28%" stopColor={LOGO_GOLD} />
+                <stop offset="75%" stopColor="#DDA800" />
+                <stop offset="100%" stopColor="#9C7300" />
+              </linearGradient>
+              <linearGradient id="pulseBootGoldExtrude" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#B88800" />
+                <stop offset="100%" stopColor="#5E4400" />
+              </linearGradient>
+            </defs>
+            <g transform="translate(10 12)">
+              {OUTLINE_LOOPS.map((d, i) => (
+                <path key={"bex-" + i} d={d} fill="url(#pulseBootGoldExtrude)" fillRule="nonzero" />
+              ))}
+            </g>
+            <g>
+              {OUTLINE_LOOPS.map((d, i) => (
+                <path key={"bfg-" + i} d={d} fill="url(#pulseBootGoldBevel)" fillRule="nonzero" />
+              ))}
+            </g>
+          </svg>
+        </div>
       </div>
 
-      <header className={cx("topbar")}>
+      <header className={cx("topbar")} data-boot-panel="">
         <div className={cx("brand")}>
           <span className={cx(theme === "light" && "brand-logo-light")}>
             <SignInBrand />
@@ -95,184 +244,162 @@ export function AuthShell({
       </header>
 
       <main>
-        <section className={cx("card")} aria-label="Pulse OS sign-in">
-          <div className={cx("card-bg")} aria-hidden="true" />
+        <div className={cx("stage")} ref={tiltStageRef}>
+          <section className={cx("card")} aria-label="Pulse OS sign-in" ref={tiltCardRef}>
+            <div className={cx("card-shadow")} data-boot-panel="" aria-hidden="true" ref={tiltShadowRef} />
+            <div className={cx("card-bg")} data-boot-panel="" aria-hidden="true" />
+            <div className={cx("card-line", "card-line-l")} data-boot-panel="" aria-hidden="true" />
+            <div className={cx("card-line", "card-line-r")} data-boot-panel="" aria-hidden="true" />
 
-          <nav className={cx("rail")} aria-label="Account access">
-            <div className={cx("rail-mark")} aria-hidden="true">
-              <PulseGlyph />
-            </div>
-            <div className={cx("rail-tabs")}>
-              <span
-                className={cx("rail-indicator", showInvitation && "second")}
-                aria-hidden="true"
-              />
-              <button
-                className={cx("rail-tab")}
-                type="button"
-                aria-current={showInvitation ? undefined : "page"}
-                onClick={() => setInvitation(false)}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
+            <nav className={cx("rail")} data-boot-panel="" aria-label="Account access">
+              <div className={cx("rail-mark")} aria-hidden="true">
+                <PulseGlyph />
+              </div>
+              <div className={cx("rail-tabs")}>
+                <span
+                  className={cx("rail-indicator", showInvitation && "second")}
                   aria-hidden="true"
-                >
-                  <path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5M15 12H3" />
-                </svg>
-                Sign in
-              </button>
-              <button
-                className={cx("rail-tab")}
-                type="button"
-                aria-current={showInvitation ? "page" : undefined}
-                onClick={() => setInvitation(true)}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  aria-hidden="true"
-                >
-                  <rect x="3" y="5" width="18" height="14" rx="2" />
-                  <path d="m3 7 9 6 9-6" />
-                </svg>
-                Invitation
-              </button>
-            </div>
-            <span className={cx("rail-bottom", "mono")} aria-hidden="true">
-              PULSE OS
-            </span>
-          </nav>
-
-          <aside className={cx("hero")} aria-label="About Pulse OS">
-            <svg
-              className={cx("hero-art")}
-              viewBox="0 0 456 656"
-              preserveAspectRatio="xMidYMid slice"
-              aria-hidden="true"
-            >
-              <defs>
-                <radialGradient id="hg" cx="75%" cy="18%" r="80%">
-                  <stop offset="0" stopColor="#fdb913" stopOpacity=".30" />
-                  <stop offset=".45" stopColor="#6b5410" stopOpacity=".22" />
-                  <stop offset="1" stopColor="#141417" stopOpacity="0" />
-                </radialGradient>
-                <linearGradient id="glassA" x1="0" y1="0" x2="1" y2="1">
-                  <stop stopColor="#ffd24a" stopOpacity=".34" />
-                  <stop offset=".45" stopColor="#fdb913" stopOpacity=".06" />
-                  <stop offset="1" stopColor="#fdb913" stopOpacity=".22" />
-                </linearGradient>
-                <linearGradient id="glassB" x1="0" y1="0" x2="0" y2="1">
-                  <stop stopColor="#fff" stopOpacity=".17" />
-                  <stop offset="1" stopColor="#fff" stopOpacity=".015" />
-                </linearGradient>
-                <linearGradient id="fadeH" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset=".35" stopColor="#141417" stopOpacity="0" />
-                  <stop offset=".72" stopColor="#141417" stopOpacity=".94" />
-                  <stop offset="1" stopColor="#0d0d10" />
-                </linearGradient>
-                <pattern
-                  id="lines"
-                  width="38"
-                  height="38"
-                  patternUnits="userSpaceOnUse"
-                >
-                  <path d="M38 0H0V38" fill="none" stroke="#fff" strokeOpacity=".055" />
-                </pattern>
-              </defs>
-              <rect width="456" height="656" fill="url(#hg)" />
-              <rect width="456" height="656" fill="url(#lines)" />
-              <g transform="translate(228 190) rotate(-18)">
-                <circle r="166" fill="none" stroke="#fdb913" strokeOpacity=".16" />
-                <circle r="132" fill="none" stroke="#fdb913" strokeOpacity=".23" />
-                <rect
-                  x="-112"
-                  y="-112"
-                  width="224"
-                  height="224"
-                  rx="48"
-                  fill="url(#glassB)"
-                  stroke="#fff"
-                  strokeOpacity=".18"
-                  transform="rotate(30)"
                 />
-                <circle r="99" fill="url(#glassA)" stroke="#ffd24a" strokeOpacity=".65" strokeWidth="1.5" />
-                <circle r="88" fill="none" stroke="#fff" strokeOpacity=".16" />
-                <path
-                  d="M-73-52A90 90 0 0 1 28-86"
-                  fill="none"
-                  stroke="#fff"
-                  strokeOpacity=".65"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-                <g transform="rotate(18)">
-                  <svg
-                    x="-72"
-                    y="-53.14"
-                    width="144"
-                    height="106.28"
-                    viewBox={LOGO_VIEWBOX}
-                    preserveAspectRatio="xMidYMid meet"
-                    data-logo-source="src/components/brand/pulse-logo-data.ts"
-                  >
-                    {OUTLINE_LOOPS.map((d, i) => (
-                      <path key={i} d={d} fill={LOGO_GOLD} fillRule="nonzero" />
-                    ))}
-                  </svg>
-                </g>
-              </g>
-              <rect width="456" height="656" fill="url(#fadeH)" />
-            </svg>
-            <div className={cx("hero-top")}>
-              <span className={cx("mono")}>Pulse OS / Studio access</span>
-              <span className={cx("status-dot")} aria-hidden="true" />
-            </div>
-            <div className={cx("hero-copy")}>
-              <h1>
-                Sign in to
-                <br /> your studio.
-              </h1>
-              <p>Bookings, rooms, and sessions in one workspace.</p>
-            </div>
-            <div className={cx("hero-bottom")}>
-              <span className={cx("mono")}>Studio operating system</span>
-              <nav aria-label="Legal">
-                <a href="/terms">Terms</a>
-                <a href="/privacy">Privacy</a>
-              </nav>
-            </div>
-          </aside>
-
-          <div className={cx("form-col")}>
-            <div className={cx("form-inner")}>
-              <div hidden={showInvitation}>{children}</div>
-              <div hidden={!showInvitation}>
-                <p className={cx("kicker", "mono")}>Pulse OS</p>
-                <h2>Start with Pulse OS</h2>
-                <p className={cx("sub")}>
-                  Start a 14-day free trial of Pulse OS from the pricing page, and create
-                  your account after checkout. If you already have an invitation from your
-                  studio, open the link in that email.
-                </p>
                 <button
-                  className={cx("primary")}
+                  className={cx("rail-tab")}
                   type="button"
+                  aria-current={showInvitation ? undefined : "page"}
                   onClick={() => setInvitation(false)}
                 >
-                  Back to sign in
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    aria-hidden="true"
+                  >
+                    <path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5M15 12H3" />
+                  </svg>
+                  Sign in
+                </button>
+                <button
+                  className={cx("rail-tab")}
+                  type="button"
+                  aria-current={showInvitation ? "page" : undefined}
+                  onClick={() => setInvitation(true)}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <path d="m3 7 9 6 9-6" />
+                  </svg>
+                  Invitation
                 </button>
               </div>
+              <span className={cx("rail-bottom", "mono")} aria-hidden="true">
+                PULSE OS
+              </span>
+            </nav>
+
+            <div className={cx("hero")} ref={tiltHeroRef}>
+              <div className={cx("hero-shadow")} data-boot-panel="" aria-hidden="true" />
+              <div className={cx("hero-line", "hero-line-l")} data-boot-panel="" aria-hidden="true" />
+              <div className={cx("hero-line", "hero-line-r")} data-boot-panel="" aria-hidden="true" />
+              <div className={cx("hero-surface")} data-boot-panel="" aria-hidden="true">
+                <span className={cx("hero-corner", "tl")} />
+                <span className={cx("hero-corner", "tr")} />
+                <span className={cx("hero-corner", "bl")} />
+                <span className={cx("hero-corner", "br")} />
+              </div>
+              {/* Pass 4: one solid Pulse-gold hairline along the hero's inner
+                  (right) edge, full height including the 18px overhang. Draws
+                  in top-to-bottom once with the load sequence; hidden on
+                  mobile. Decorative only; sits on the hero surface and moves
+                  with its translateZ lift. */}
+              <svg
+                className={cx("hero-hairline")} data-boot-panel=""
+                aria-hidden="true"
+                focusable="false"
+              >
+                <line
+                  className={cx("hero-hairline-path")}
+                  x1="100%"
+                  y1="0"
+                  x2="100%"
+                  y2="100%"
+                  pathLength="1"
+                  strokeDasharray="1 1"
+                />
+              </svg>
+              <div className={cx("hero-top")} data-boot-panel="">
+                <span className={cx("mono")}>Pulse OS / Studio access</span>
+                {/* Pass 3b: live local-time pill replaces the static status dot. */}
+                <span className={cx("hero-clock", "mono")} suppressHydrationWarning>
+                  <span className={cx("pl-led")} aria-hidden="true" />
+                  <span>{clockText}</span>
+                </span>
+              </div>
+              <PulseGlyphSlot
+                parallaxRef={parallaxRef}
+                resting={glyphResting || !bootSettled}
+                disable3D={!show3DGlyph}
+              />
+              <div className={cx("hero-copy")} data-boot-panel="">
+                <h1>
+                  <span className={cx("line-mask")}>
+                    <span className={cx("line", "line-one")}>Sign in to</span>
+                  </span>
+                  <span className={cx("line-mask")}>
+                    <span className={cx("line", "line-two")}> your studio.</span>
+                  </span>
+                </h1>
+                <p>Bookings, rooms, and sessions in one workspace.</p>
+              </div>
+              <div className={cx("hero-bottom")} data-boot-panel="">
+                <span className={cx("mono")}>Studio operating system</span>
+                <nav aria-label="Legal">
+                  <a href="/terms">Terms</a>
+                  <a href="/privacy">Privacy</a>
+                </nav>
+              </div>
             </div>
-          </div>
-        </section>
+
+            <div className={cx("form-col")} data-boot-panel="">
+              <div className={cx("form-inner")}>
+                <div
+                  hidden={showInvitation && !parentDriven}
+                  className={cx(inviteEntered && !showInvitation && "form-back")}
+                  data-dir={inviteDir}
+                >
+                  {children}
+                </div>
+                <div
+                  hidden={!showInvitation || parentDriven}
+                  className={cx(inviteEntered && showInvitation && "invite-panel")}
+                  data-dir={inviteDir}
+                >
+                  <p className={cx("kicker", "mono")}>Pulse OS</p>
+                  <h2>Start with Pulse OS</h2>
+                  <p className={cx("sub")}>
+                    Start a 14-day free trial of Pulse OS from the pricing page, and create
+                    your account after checkout. If you already have an invitation from your
+                    studio, open the link in that email.
+                  </p>
+                  <button
+                    className={cx("primary")}
+                    type="button"
+                    onClick={() => setInvitation(false)}
+                  >
+                    Back to sign in
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
       </main>
 
-      <footer className={cx("footer")}>
+      <footer className={cx("footer")} data-boot-panel="">
         <span>Pulse OS, the studio operating system</span>
         <span>Same account on the web and in the Pulse app.</span>
       </footer>
