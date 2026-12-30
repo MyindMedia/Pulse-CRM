@@ -9,6 +9,7 @@ import { useAuthTilt, type GlyphParallaxTarget } from "@/components/auth/auth-ti
 import { PulseGlyphSlot } from "@/components/auth/pulse-glyph-slot";
 
 const LOGO_VIEWBOX = `${LOGO_BOUNDS.x} ${LOGO_BOUNDS.y} ${LOGO_BOUNDS.width} ${LOGO_BOUNDS.height}`;
+const BOOT_GLYPH_VIEWBOX = `${LOGO_BOUNDS.x - 16} ${LOGO_BOUNDS.y - 16} ${LOGO_BOUNDS.width + 32} ${LOGO_BOUNDS.height + 32}`;
 
 /** The gold Pulse glyph, drawn from the canonical outline data. Never redrawn
     or substituted; the viewBox comes straight from LOGO_BOUNDS. */
@@ -180,6 +181,39 @@ export function AuthShell({
   return (
     <div className={cx("pulse-auth")} id="app" data-theme={theme}>
       <div className={cx("studio-backdrop")} data-studio-backdrop="" aria-hidden="true" />
+      <div className={cx("boot-glyph-overlay")} data-boot-glyph="" aria-hidden="true">
+        <div className={cx("boot-glyph-mark")}>
+          <svg
+            className={cx("boot-glyph-svg")}
+            viewBox={BOOT_GLYPH_VIEWBOX}
+            preserveAspectRatio="xMidYMid meet"
+            data-logo-source="src/components/brand/pulse-logo-data.ts"
+          >
+            <defs>
+              <linearGradient id="pulseBootGoldBevel" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF0A6" />
+                <stop offset="28%" stopColor={LOGO_GOLD} />
+                <stop offset="75%" stopColor="#DDA800" />
+                <stop offset="100%" stopColor="#9C7300" />
+              </linearGradient>
+              <linearGradient id="pulseBootGoldExtrude" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#B88800" />
+                <stop offset="100%" stopColor="#5E4400" />
+              </linearGradient>
+            </defs>
+            <g transform="translate(10 12)">
+              {OUTLINE_LOOPS.map((d, i) => (
+                <path key={"bex-" + i} d={d} fill="url(#pulseBootGoldExtrude)" fillRule="nonzero" />
+              ))}
+            </g>
+            <g>
+              {OUTLINE_LOOPS.map((d, i) => (
+                <path key={"bfg-" + i} d={d} fill="url(#pulseBootGoldBevel)" fillRule="nonzero" />
+              ))}
+            </g>
+          </svg>
+        </div>
+      </div>
 
       <header className={cx("topbar")} data-boot-panel="">
         <div className={cx("brand")}>

@@ -777,7 +777,7 @@ export function CustomSignIn() {
   return (
     <>
       {redirecting ? (
-        <div role="status">
+        <div role="status" className={cx("boot-g1")}>
           <p className={cx("kicker", "mono")}>Pulse OS</p>
           <h2>Sign in</h2>
           <p className={cx("sub")}>

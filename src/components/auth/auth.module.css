@@ -1920,3 +1920,64 @@
     hud-clip-open-card var(--boot-card-open-dur) var(--ease-open) var(--boot-card-open-delay) both,
     hud-card-border-in var(--boot-card-open-dur) linear var(--boot-card-open-delay) both;
 }
+
+/* 5:42 PM centered viewport boot glyph overlay (CLS 0, transform+opacity only, separate from hero glyph) */
+.boot-glyph-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  place-items: center;
+  pointer-events: none;
+  z-index: 20;
+}
+.boot-glyph-mark {
+  width: 120px;
+  height: 89px;
+  will-change: transform, opacity;
+}
+.boot-glyph-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+@media (max-width: 860px) {
+  .boot-glyph-mark {
+    width: 84px;
+    height: 62px;
+  }
+}
+:global(html[data-boot="play"]) .boot-glyph-overlay {
+  display: grid;
+}
+:global(html[data-boot="play"]) .boot-glyph-mark {
+  animation:
+    hud-glyph-blink-desktop var(--boot-glyph-blink-dur) steps(1, end) 0ms both,
+    hud-glyph-pop var(--boot-glyph-pop-dur) var(--ease-pop) var(--boot-glyph-pop-delay) forwards,
+    hud-glyph-fadeout 180ms linear 720ms forwards;
+}
+@media (max-width: 860px) {
+  :global(html[data-boot="play"]) .boot-glyph-mark {
+    animation:
+      hud-glyph-blink-mobile var(--boot-glyph-blink-dur) steps(1, end) 0ms both,
+      hud-glyph-pop var(--boot-glyph-pop-dur) var(--ease-pop) var(--boot-glyph-pop-delay) forwards,
+      hud-glyph-fadeout 150ms linear 600ms forwards;
+  }
+}
+:global(html[data-boot="skip"]) .boot-glyph-overlay,
+:global(html[data-boot="reduced"]) .boot-glyph-overlay,
+:global(html[data-boot="done"]) .boot-glyph-overlay {
+  display: none !important;
+}
+@keyframes hud-glyph-return-vis {
+  0% { visibility: hidden; opacity: 0; transform: scale(0.96); }
+  1% { visibility: visible; opacity: 0; transform: scale(0.96); }
+  100% { visibility: visible; opacity: 1; transform: scale(1); }
+}
+:global(html[data-boot="play"]) .glyph-stage {
+  animation: hud-glyph-return-vis 180ms var(--ease-open) 2200ms both;
+}
+@media (max-width: 860px) {
+  :global(html[data-boot="play"]) .glyph-stage {
+    animation: hud-glyph-return-vis 160ms var(--ease-open) 1890ms both;
+  }
+}
