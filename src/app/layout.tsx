@@ -43,13 +43,14 @@ async function bootUserId(): Promise<string | null> {
 }
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap" });
+const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap", preload: false });
 // Archivo (400 to 800) is the hardware UI face; see src/app/hardware.css.
 const archivo = Archivo({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-archivo",
   display: "swap",
+  preload: false,
 });
 const instrumentSerif = Instrument_Serif({
   subsets: ["latin"],
@@ -57,11 +58,13 @@ const instrumentSerif = Instrument_Serif({
   style: "italic",
   variable: "--font-instrument-serif",
   display: "swap",
+  preload: false,
 });
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-plus-jakarta",
   display: "swap",
+  preload: false,
 });
 // Chrome redesign: Anton = monolithic display face (ABC Gravity substitute),
 // IBM Plex Mono = system metadata voice.
