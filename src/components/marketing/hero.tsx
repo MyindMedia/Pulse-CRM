@@ -630,8 +630,8 @@ export function Hero() {
             normal flow. */}
         <div
           data-hero-fade
-          data-hero-exit
-          className="mt-9 flex flex-wrap items-center justify-center gap-3"
+          data-hero-cta
+          className="mt-9 flex flex-wrap items-center justify-center gap-3 md:absolute md:inset-x-0 md:top-[calc(100dvh-5.5rem)] md:z-30 md:mt-0"
         >
           <Link
             href="/pricing"

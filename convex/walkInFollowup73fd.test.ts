@@ -79,7 +79,7 @@ describe("thrown errors are scrubbed for callers without visitors.read", () => {
     expect((internGear.err as { data?: { code?: string } })?.data?.code).toBe("ALREADY_OUT");
 
     const block = (await f.t.run((ctx) => ctx.db.get(ids.blockId))) as { startTime: number };
-    const day = new Date(block.startTime).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+    const day = new Date(block.startTime).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
     const blockArgs = { roomId: f.roomId, granularity: "day", startDate: day, endDate: day, label: "Probe" } as never;
     const internBlock = await thrown(as(f.t, "intern").mutation(api.roomBlocks.create, blockArgs));
     expect(internBlock.text).toMatch(/already blocked|booked/);

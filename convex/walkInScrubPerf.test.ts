@@ -2,7 +2,6 @@
 // 2,005 artists with 302 walk-ins, plus 150 bulk sessions. Measures the
 // intern's overhead over the owner on the queries QA timed.
 import { it, expect } from "vitest";
-import fs from "node:fs";
 import { api } from "./_generated/api";
 import { setup, as, ORG } from "./qa221Regression/qa221Fixture";
 
@@ -46,5 +45,4 @@ it("intern scrub overhead stays well under 100ms with 2,005 artists and 302 walk
     // Generous bound for a shared, loaded box; the target is well under 100ms.
     expect(intern - owner).toBeLessThan(250);
   }
-  fs.writeFileSync("/workspace/pulse-wt/benchwork/bench-perf-test.json", JSON.stringify(out, null, 1));
 }, 300_000);
