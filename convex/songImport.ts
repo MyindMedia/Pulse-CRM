@@ -1,10 +1,10 @@
-import { action, internalQuery } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { type FileRef } from "./lib/media";
 import { fillSongFromImport } from "./lib/songEnrich";
 import { fileRefV } from "./lib/fileRef";
 import { storeBytes } from "./media";
-import { mutation } from "./functions";
+import { action, mutation } from "./functions";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { currentOrgWithCapability, assertOrg } from "./lib/tenant";

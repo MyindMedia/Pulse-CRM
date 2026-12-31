@@ -1,5 +1,6 @@
-import { query, type QueryCtx, type MutationCtx } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { type QueryCtx, type MutationCtx } from "./_generated/server";
+import { stampContact } from "./lib/agentAutoSend";
+import { internalMutation, mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrgWithCapability } from "./lib/tenant";
@@ -337,6 +338,7 @@ async function importOne(
           name: artistName,
           type: "artist",
           email,
+          contactOnFile: stampContact(undefined, { email }, Date.now()),
           genres: [],
           tags: [],
           status: "lead",

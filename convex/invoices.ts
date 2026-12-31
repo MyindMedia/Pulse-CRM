@@ -1,5 +1,5 @@
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { currentOrgWithCapability } from "./lib/tenant";
 import { AccessError } from "./lib/access";

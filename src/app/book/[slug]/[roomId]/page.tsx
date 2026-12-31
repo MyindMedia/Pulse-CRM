@@ -35,6 +35,7 @@ import {
   emptyBookingForm,
   type BookingFormValues,
 } from "@/components/book/booking-form";
+import { RoomPhoto } from "@/components/media/room-photo";
 import {
   AddOnsPicker,
   emptyAddOns,
@@ -233,10 +234,10 @@ function RoomDetailView() {
       {/* Hero band - the actual room shot, if set */}
       {(room.heroUrl ?? room.heroImageUrl) && (
         <div className="relative overflow-hidden rounded-chrome border border-graphite/50 shadow-elev-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <RoomPhoto
             src={(room.heroUrl ?? room.heroImageUrl)!}
             alt={`${room.name} interior`}
+            sizes="(max-width: 1024px) 100vw, 1024px"
             className="aspect-[21/9] w-full object-cover"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink via-ink/20 to-transparent" />

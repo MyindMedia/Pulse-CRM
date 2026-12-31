@@ -10,14 +10,20 @@ import {
   memberIsFree,
 } from "./lib/roomBusy";
 import { announceRequest } from "./bookingRequests";
-import { query, action, internalQuery, QueryCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { internalQuery, QueryCtx } from "./_generated/server";
+import { action, mutation, query } from "./functions";
 import { recordBooked } from "./bookingFunnel";
 import { fireRules } from "./agentRules";
 import { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { currentOrg } from "./lib/tenant";
+import {
+  callerCapabilitiesOrNull,
+  scrubWalkInFields,
+  SESSION_TEXT_FIELDS,
+  walkInContactsHidden,
+} from "./lib/visitorContacts";
 import { notify, notifyTeam } from "./lib/notify";
 import { normalizePhone } from "./lib/phone";
 import { money } from "./lib/money";
@@ -643,9 +649,19 @@ export const addOnOptions = query({
 /** Session + payment state - drives the checkout / confirmation page. */
 export const booking = query({
   args: { sessionId: v.id("sessions") },
-  handler: async (ctx, { sessionId }) => {
-    const session = await ctx.db.get(sessionId);
-    if (!session) return null;
+  handler: async (ctx, rawArgs) => {
+    const found = await ctx.db.get(rawArgs.sessionId);
+    if (!found) return null;
+    // A signed-in studio member without visitors.read (an intern) does not get
+    // a walk-in's email here. A visitor on the public checkout page has no
+    // studio identity and sees the page as before (#221 M2).
+    const caps = await callerCapabilitiesOrNull(ctx);
+    const hideWalkIn = caps !== null && walkInContactsHidden(await ctx.db.get(found.artistId), caps);
+    const walkIn = hideWalkIn ? await ctx.db.get(found.artistId) : null;
+    const session = hideWalkIn
+      ? scrubWalkInFields(found, walkIn, SESSION_TEXT_FIELDS, true)
+      : found;
+    const sessionId = session._id;
     const [room, artist, payments, org, engineer] = await Promise.all([
       session.roomId ? ctx.db.get(session.roomId) : null,
       ctx.db.get(session.artistId),
@@ -663,7 +679,7 @@ export const booking = query({
     const people = {
       roomName: room?.name ?? "Studio",
       clientName: artist?.name ?? "Guest",
-      clientEmail: artist?.email ?? null,
+      clientEmail: hideWalkIn ? null : (artist?.email ?? null),
       engineerName: engineer?.name ?? null,
       // Booking request state for the confirmation page ("Request sent").
       requestStatus: session.requestStatus ?? null,
@@ -704,6 +720,8 @@ export const booking = query({
     }
     return {
       ...session,
+      // Public page: the contact the booking was made with stays server-side.
+      bookedContact: undefined,
       ...people,
       pricingHidden: false as const,
       addOns: session.addOns ?? [],
@@ -976,8 +994,17 @@ export const createBooking = mutation({
       // artist has none yet and the ref is not the artist referring themselves.
       const setReferrer =
         !existing.referredByArtistId && referredByArtistId && referredByArtistId !== existing._id;
+      // Fill a missing phone only: the public form must never replace the
+      // number a client already has on file (anyone can type any email).
+      // A phone filled in here is NOT on file for the assistant: a public
+      // form never stamps (lib/agentAutoSend.ts). It goes on file only if
+      // this booking completes. An empty stamp object keeps a filled legacy
+      // row out of the owner's legacy-contact report.
+      const nextPhone = existing.phone ?? args.clientPhone;
+      const filled = nextPhone !== existing.phone;
       await ctx.db.patch(existing._id, {
-        phone: args.clientPhone ?? existing.phone,
+        phone: nextPhone,
+        ...(filled && !existing.contactOnFile ? { contactOnFile: {} } : {}),
         ...(dealsConsent && !existing.dealsOptInAt ? dealsConsent : {}),
         lastContactAt: Date.now(),
         source: existing.source ?? effectiveSource,
@@ -990,6 +1017,8 @@ export const createBooking = mutation({
         type: "artist",
         email: normalizeEmail(args.clientEmail),
         phone: args.clientPhone,
+        // Typed into a public form: not on file until a booking completes.
+        contactOnFile: {},
         genres: [],
         tags: ["Booked online"],
         status: "lead",
@@ -1078,6 +1107,10 @@ export const createBooking = mutation({
       amountPaidCents: 0,
       ...(serviceAddOns.length ? { serviceAddOns } : {}),
       source: "public_booking",
+      bookedContact: {
+        ...(normalizeEmail(args.clientEmail) ? { email: normalizeEmail(args.clientEmail) } : {}),
+        ...(args.clientPhone && normalizePhone(args.clientPhone) ? { phone: normalizePhone(args.clientPhone)! } : {}),
+      },
       // A request holds the slot until an owner or manager decides, so it
       // never gets the 60-minute payment window (automation.tick step 3).
       ...(asRequest

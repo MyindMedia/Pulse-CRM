@@ -1,6 +1,7 @@
-import { query } from "./_generated/server";
+
+import { scrubWalkInSessions, scrubWalkInSongs } from "./lib/visitorContacts";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentActor, currentOrg, currentOrgWithCapability } from "./lib/tenant";
@@ -429,8 +430,8 @@ export const linkChoices = query({
     const songs = await ctx.db.query("songs").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(200);
     const sessions = await ctx.db.query("sessions").withIndex("by_org", (q) => q.eq("orgId", orgId)).order("desc").take(200);
     return {
-      songs: songs.map((s) => ({ _id: s._id, title: s.title })),
-      sessions: sessions.map((s) => ({ _id: s._id, title: s.title })),
+      songs: (await scrubWalkInSongs(ctx, songs)).map((s) => ({ _id: s._id, title: s.title })),
+      sessions: (await scrubWalkInSessions(ctx, sessions, ["title"])).map((s) => ({ _id: s._id, title: s.title })),
     };
   },
 });

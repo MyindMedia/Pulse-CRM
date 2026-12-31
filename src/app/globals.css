@@ -289,9 +289,18 @@
   * { border-color: var(--color-hairline); }
 
   /* touch-action: manipulation removes double-tap-to-zoom (and its 300ms tap
-     delay) so the mobile view stays locked at one size; scroll panning still
-     works everywhere. */
+     delay); scroll panning and pinch-zoom still work everywhere (the viewport
+     no longer disables zoom, WCAG 1.4.4). */
   html { color-scheme: dark; -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+
+  /* iOS Safari zooms the page when a text field under 16px takes focus. Now
+     that pinch-zoom is allowed, keep fields at 16px on iOS only so focusing
+     one does not zoom the page. */
+  @supports (-webkit-touch-callout: none) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    select,
+    textarea { font-size: max(16px, 1em); }
+  }
 
   /* Lenis smooth scroll (marketing only; class is set on <html> at runtime). */
   html.lenis, html.lenis body { height: auto; }
@@ -1004,6 +1013,15 @@ html[data-theme="light"] .theme-dark-island .chrome-fill {
 /* The dark top bars keep their gold-on-dark ghost buttons + light hairlines. */
 html[data-theme="light"] .theme-dark-island { background-color: var(--color-coal); }
 
+/* Homepage pricing teaser sits on bg-bone, a bright band in the dark theme
+   (#f6f6f5) that flips to near-black (#16140e) in the light theme. "No
+   contract" is large text, so it needs 3:1. The dark-theme gold-deep
+   (#c98a00) is 2.73:1 on #f6f6f5; the light-theme gold-deep (#a9760a) is
+   3.68:1 there and 4.63:1 on #16140e, so each theme uses the gold that
+   reads on its own band. Tokens only. */
+.pricing-accent { color: #a9760a; }
+html[data-theme="light"] .pricing-accent { color: var(--color-gold-deep); }
+
 /* Light island: a subtree pinned to the LIGHT palette in BOTH themes - for
    "bright band" sections (e.g. Features) that should read white-on-light
    whether the site is in dark or light mode. */
@@ -1479,3 +1497,27 @@ html[data-theme="light"] .patch-canvas .react-flow__background {
     margin: 14mm;
   }
 }
+
+/* Marketing meta font deferral (see the inline script in src/app/layout.tsx).
+   While deferred, mono labels use the fallback stack, so IBM Plex Mono is not
+   fetched during first paint. Once the page has loaded the script sets
+   "plex" and the labels switch to IBM Plex Mono. */
+html[data-meta-font="defer"] { --font-meta: ui-monospace, "SF Mono", monospace; }
+
+/* Pricing teaser cards are bg-paper (#f8f8f8) in BOTH themes, but the light
+   theme flips text-obsidian to #edeae3, which left the card names, taglines
+   and prices at 1.13:1 (QA #217 round 3). Card text therefore uses the dark
+   palette's values in both themes: #161616 (17.04:1) and the dark theme's
+   obsidian/70 composite (8.29:1). */
+.text-pricing-card { color: #161616; }
+.text-pricing-card-muted { color: #5a5a5a; }
+
+/* Marketing nav CTAs (landing-nav.tsx SessionCtas). Default: signed out.
+   The inline hint script sets data-clerk-session="in" before first paint. */
+.nav-cta-in { display: none; }
+/* The wrappers must not add a box when shown, so the flex gap stays even.
+   (Kept apart from the rule above: merging equal declarations would drop the
+   html[...] condition from the second selector.) */
+html:not([data-clerk-session="in"]) .nav-cta-out,
+html[data-clerk-session="in"] .nav-cta-in { display: contents; }
+html[data-clerk-session="in"] .nav-cta-out { display: none; }

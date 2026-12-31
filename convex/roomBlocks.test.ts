@@ -189,4 +189,30 @@ describe("roomBlocks", () => {
     const out = await as(t2, "u_owner").query(api.reports.roomUtilization, {});
     expect(out.blockedValueCents).toBe(0);
   });
+
+  it("front desk gets no throw and no room-block data; owner is unchanged", async () => {
+    await t.run((ctx) =>
+      ctx.db.insert("members", {
+        orgId: "org1", name: "Front desk", role: "artist_relations", clerkUserId: "u_front", skills: [],
+      }),
+    );
+    const id = await as(t, "u_owner").mutation(api.roomBlocks.create, args());
+    const from = 0;
+    const to = Date.now() + 5 * 365 * DAY;
+
+    expect(await as(t, "u_owner").query(api.roomBlocks.enabled, {})).toBe(true);
+    const ownerList = await as(t, "u_owner").query(api.roomBlocks.list, { from, to });
+    expect(ownerList).toHaveLength(1);
+    expect(ownerList[0]._id).toBe(id);
+    expect(ownerList[0].label).toBe("Nova buyout");
+    expect(ownerList[0].valueCents).toBe(48 * 10000);
+    expect(ownerList[0].hourlyRateCents).toBe(10000);
+
+    await expect(as(t, "u_front").query(api.roomBlocks.enabled, {})).resolves.toBe(false);
+    await expect(as(t, "u_front").query(api.roomBlocks.list, { from, to })).resolves.toEqual([]);
+
+    await expect(
+      as(t, "u_front").mutation(api.roomBlocks.create, args({ startDate: "2027-06-01", endDate: "2027-06-01" })),
+    ).rejects.toThrow();
+  });
 });

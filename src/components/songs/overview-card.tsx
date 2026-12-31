@@ -131,17 +131,19 @@ export function OverviewCard({ songId }: { songId: Id<"songs"> }) {
         {/* Stat grid */}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatTile label="Stage" value={stage.label} icon={Target} />
-          <StatTile
-            label="Open balance"
-            value={money(overview.openBalanceCents)}
-            icon={CircleDollarSign}
-            accent={overview.openBalanceCents > 0}
-            hint={
-              overview.sessionCount > 0
-                ? `across ${overview.sessionCount} ${overview.sessionCount === 1 ? "session" : "sessions"}`
-                : "no sessions yet"
-            }
-          />
+          {overview.openBalanceCents !== null && (
+            <StatTile
+              label="Open balance"
+              value={money(overview.openBalanceCents)}
+              icon={CircleDollarSign}
+              accent={overview.openBalanceCents > 0}
+              hint={
+                overview.sessionCount > 0
+                  ? `across ${overview.sessionCount} ${overview.sessionCount === 1 ? "session" : "sessions"}`
+                  : "no sessions yet"
+              }
+            />
+          )}
           <StatTile
             label="Owner"
             value={overview.ownerName ?? "Unassigned"}

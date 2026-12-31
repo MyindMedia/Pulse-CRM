@@ -1,5 +1,5 @@
-import { query, action, internalQuery } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalQuery } from "./_generated/server";
+import { action, internalMutation, mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { requireCapability, resolveViewer } from "./lib/access";
@@ -455,7 +455,6 @@ export const revoke = mutation({
   },
 });
 
-
 /**
  * PUBLIC, but gated: the full preview content.
  *
@@ -551,7 +550,6 @@ export const preview = query({
     };
   },
 });
-
 
 /* ── Claiming a studio ──────────────────────────────────────── */
 
@@ -817,7 +815,6 @@ function hashSeed(s: string): number {
   return h >>> 8;
 }
 
-
 /* ── Engagement tracking ────────────────────────────────────── */
 
 /** Internal: the email was rendered in a mail client. Called by the tracking
@@ -867,7 +864,6 @@ export const recordLogin = mutation({
     return { ok: true as const };
   },
 });
-
 
 /** Whether the SIGNED-IN studio still owes a signature, and the link to give
  *  it. Drives the in-app prompt, so a converted studio that never opened the

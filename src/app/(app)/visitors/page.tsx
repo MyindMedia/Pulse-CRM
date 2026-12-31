@@ -21,6 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page";
+import { CapabilityGuard } from "@/components/shell/capability-guard";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/feedback";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { EntityLink, SessionLink } from "@/components/shell/entity-link";
@@ -59,6 +61,21 @@ function stamp(ts: number): string {
 }
 
 export default function VisitorsPage() {
+  // Interns don't hold visitors.read (owner decision, H210-R2-04); the server
+  // refuses them too, so this only spares them a page of errors.
+  return (
+    <CapabilityGuard
+      cap="visitors.read"
+      title="The visitor log is for every staff role except intern"
+      description="Interns can't open this page. If you need access, ask an owner or manager to update your role."
+    >
+      <VisitorsView />
+    </CapabilityGuard>
+  );
+}
+
+function VisitorsView() {
+  const { canSeeClientMoney } = useCapabilities();
   const log = useQuery(api.visitors.list, {});
   const contacts = useQuery(api.visitors.directory, {});
   const org = useQuery(api.orgs.current);
@@ -244,7 +261,7 @@ export default function VisitorsPage() {
                       <TH>Phone</TH>
                       <TH>Visits</TH>
                       <TH>Bookings</TH>
-                      <TH>Lifetime spent</TH>
+                      {canSeeClientMoney && <TH>Lifetime spent</TH>}
                       <TH>First visit</TH>
                       <TH>Last visit</TH>
                       <TH className="text-right">Client record</TH>
@@ -275,9 +292,11 @@ export default function VisitorsPage() {
                         <TD className="font-meta text-sm tabular-nums text-bone">
                           {c.lifetimeBookings}
                         </TD>
-                        <TD className="font-meta text-sm tabular-nums text-bone">
-                          {c.lifetimeSpendCents > 0 ? money(c.lifetimeSpendCents) : "-"}
-                        </TD>
+                        {canSeeClientMoney && (
+                          <TD className="font-meta text-sm tabular-nums text-bone">
+                            {c.lifetimeSpendCents != null && c.lifetimeSpendCents > 0 ? money(c.lifetimeSpendCents) : "-"}
+                          </TD>
+                        )}
                         <TD className="font-meta text-xs text-steel/70">{shortDate(c.firstVisitAt)}</TD>
                         <TD className="font-meta text-xs text-bone">{shortDate(c.lastVisitAt)}</TD>
                         <TD className="text-right">

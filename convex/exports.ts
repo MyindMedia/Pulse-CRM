@@ -1,7 +1,9 @@
 import { type MutationCtx } from "./_generated/server";
 import { mutation } from "./functions";
-import { currentOrgWithCapability } from "./lib/tenant";
+import { currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { redactActivity } from "./lib/money";
 import { periodFor } from "./usage";
+import { displayStatus, signedByPerson } from "./lib/splitSigning";
 
 /* ============================================================
    Org-scoped CSV exports. Each export is a mutation (not a query)
@@ -9,7 +11,9 @@ import { periodFor } from "./usage";
    side effect. Every export reads strictly within the caller's
    org via currentOrg(), so cross-tenant rows can never leak.
    A billing-locked studio can still export: the data is theirs whether or
-   not the plan is paid (lib/access.ts, allowLocked).
+   not the plan is paid (lib/access.ts, allowLocked). Exports are open on
+   every plan for the same reason (truth-plan-gates, decision 1a): no
+   export takes a plan entitlement, only the role permission for its data.
    ============================================================ */
 
 /** RFC-4180 cell escaping: wrap in quotes + double internal quotes when needed. */
@@ -62,7 +66,9 @@ function dollars(cents: number | undefined): string {
 export const clientsCsv = mutation({
   args: {},
   handler: async (ctx): Promise<{ filename: string; csv: string }> => {
-    const orgId = await currentOrgWithCapability(ctx, "insights.read", undefined, { allowLocked: true });
+    // Every plan (truth-plan-gates, decision 1a): the role check stays, but
+    // insights.read's "reports" (Growth) price does not apply to exports.
+    const orgId = await currentOrgWithCapability(ctx, "insights.read", undefined, { allowLocked: true, entitlement: null });
     const artists = await ctx.db
       .query("artists")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
@@ -83,7 +89,7 @@ export const clientsCsv = mutation({
 export const songsCsv = mutation({
   args: {},
   handler: async (ctx): Promise<{ filename: string; csv: string }> => {
-    const orgId = await currentOrgWithCapability(ctx, "songs.read", undefined, { allowLocked: true });
+    const orgId = await currentOrgWithCapability(ctx, "songs.read", undefined, { allowLocked: true, entitlement: null });
     const songs = await ctx.db
       .query("songs")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
@@ -104,7 +110,9 @@ export const songsCsv = mutation({
 export const bookingsCsv = mutation({
   args: {},
   handler: async (ctx): Promise<{ filename: string; csv: string }> => {
-    const orgId = await currentOrgWithCapability(ctx, "insights.read", undefined, { allowLocked: true });
+    // Every plan (truth-plan-gates, decision 1a): the role check stays, but
+    // insights.read's "reports" (Growth) price does not apply to exports.
+    const orgId = await currentOrgWithCapability(ctx, "insights.read", undefined, { allowLocked: true, entitlement: null });
     const sessions = await ctx.db
       .query("sessions")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
@@ -126,7 +134,7 @@ export const bookingsCsv = mutation({
 export const invoicesCsv = mutation({
   args: {},
   handler: async (ctx): Promise<{ filename: string; csv: string }> => {
-    const orgId = await currentOrgWithCapability(ctx, "invoices.read", undefined, { allowLocked: true });
+    const orgId = await currentOrgWithCapability(ctx, "invoices.read", undefined, { allowLocked: true, entitlement: null });
     const invoices = await ctx.db
       .query("invoices")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
@@ -147,7 +155,7 @@ export const invoicesCsv = mutation({
 export const splitSheetsCsv = mutation({
   args: {},
   handler: async (ctx): Promise<{ filename: string; csv: string }> => {
-    const orgId = await currentOrgWithCapability(ctx, "splitsheet.read", undefined, { allowLocked: true });
+    const orgId = await currentOrgWithCapability(ctx, "splitsheet.read", undefined, { allowLocked: true, entitlement: null });
     const sheets = await ctx.db
       .query("splitSheets")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
@@ -158,9 +166,9 @@ export const splitSheetsCsv = mutation({
       const song = await ctx.db.get(sheet.songId);
       for (const c of sheet.contributors) {
         rows.push([
-          song?.title ?? "", sheet.status, c.name, c.role,
+          song?.title ?? "", displayStatus(sheet), c.name, c.role,
           c.masterPct, c.publishingPct, c.pro, c.ipi, c.email,
-          c.signed ? "yes" : "no",
+          signedByPerson(c) ? "yes" : c.signed || sheet.status === "marked_by_studio" ? "marked by studio" : "no",
         ]);
       }
     }
@@ -176,12 +184,15 @@ export const splitSheetsCsv = mutation({
 export const activityCsv = mutation({
   args: {},
   handler: async (ctx): Promise<{ filename: string; csv: string }> => {
-    const orgId = await currentOrgWithCapability(ctx, "activity.read", undefined, { allowLocked: true });
-    const events = await ctx.db
-      .query("activity")
-      .withIndex("by_org", (q) => q.eq("orgId", orgId))
-      .order("desc")
-      .collect();
+    const orgId = await currentOrgWithCapability(ctx, "activity.read", undefined, { allowLocked: true, entitlement: null });
+    const events = redactActivity(
+      await ctx.db
+        .query("activity")
+        .withIndex("by_org", (q) => q.eq("orgId", orgId))
+        .order("desc")
+        .collect(),
+      await currentMoneySight(ctx, { allowLocked: true }),
+    );
     const csv = toCsv(
       ["When", "Kind", "Summary", "Actor", "EntityType", "EntityId"],
       events.map((e) => [

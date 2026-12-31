@@ -1,5 +1,6 @@
+import { query } from "./functions";
 import { v } from "convex/values";
-import { query } from "./_generated/server";
+
 import { resolveViewer } from "./lib/access";
 import { DEMO_ORG } from "./lib/tenant";
 import { isClient } from "./lib/catalogArtists";

@@ -1,8 +1,8 @@
 import { deleteFile, claimFile } from "./lib/media";
 import { storeBytes } from "./media";
 import { fileRefV } from "./lib/fileRef";
-import { action, internalAction, internalQuery } from "./_generated/server";
-import { internalMutation } from "./functions";
+import { internalAction, internalQuery } from "./_generated/server";
+import { action, internalMutation } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { currentOrg } from "./lib/tenant";

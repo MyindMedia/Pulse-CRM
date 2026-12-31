@@ -1,11 +1,13 @@
-import { query, QueryCtx, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { QueryCtx, MutationCtx } from "./_generated/server";
+import { stampContact, stampBookedContactOnCompletion } from "./lib/agentAutoSend";
+import { mutation, query } from "./functions";
 import { fireRules } from "./agentRules";
 import { queuePayoutForSession } from "./payouts";
 import { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { resolveViewer } from "./lib/access";
+import { scrubWalkInSessionChildren, scrubWalkInSessions } from "./lib/visitorContacts";
 import {
   assertNoBufferConflict,
   recomputeRoomStatus,
@@ -55,6 +57,9 @@ async function hydrate(ctx: QueryCtx, s: Doc<"sessions">) {
     s.roomId ? ctx.db.get(s.roomId) : null,
     s.engineerId ? ctx.db.get(s.engineerId) : null,
   ]);
+  // Walk-in contacts are removed by the callers (scrubWalkInSessions): the
+  // walk-in's name stays; the booked contact and any email or phone in the
+  // session's free text leave for a caller without visitors.read (#221 M2).
   return {
     ...s,
     artistName: artist?.name ?? "Unknown",
@@ -73,7 +78,7 @@ export const list = query({
       : await ctx.db.query("sessions").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     const hydrated = await Promise.all(rows.map((r) => hydrate(ctx, r)));
     // Rates, deposits and balances stay with whoever may see money (lib/money.ts).
-    return redactEach("sessions", hydrated.sort((a, b) => a.startTime - b.startTime), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, hydrated.sort((a, b) => a.startTime - b.startTime)), await currentMoneySight(ctx));
   },
 });
 
@@ -85,7 +90,7 @@ export const inRange = query({
       .query("sessions")
       .withIndex("by_org_start", (q) => q.eq("orgId", orgId).gte("startTime", from).lte("startTime", to))
       .collect();
-    return redactEach("sessions", await Promise.all(rows.map((r) => hydrate(ctx, r))), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, await Promise.all(rows.map((r) => hydrate(ctx, r)))), await currentMoneySight(ctx));
   },
 });
 
@@ -101,7 +106,7 @@ export const upcoming = query({
       // push a live booking or a pending request out of view.
       .filter((q) => q.and(q.neq(q.field("status"), "cancelled"), q.neq(q.field("status"), "no_show")))
       .take(limit ?? 8);
-    return redactEach("sessions", await Promise.all(rows.map((r) => hydrate(ctx, r))), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, await Promise.all(rows.map((r) => hydrate(ctx, r)))), await currentMoneySight(ctx));
   },
 });
 
@@ -112,7 +117,10 @@ export const get = query({
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) return null;
     const log = await ctx.db.query("engineeringLogs").withIndex("by_session", (q) => q.eq("sessionId", id)).first();
-    return { ...redactMoney("sessions", await hydrate(ctx, s), await currentMoneySight(ctx)), engineeringLog: log };
+    const [row] = await scrubWalkInSessions(ctx, [await hydrate(ctx, s)]);
+    // The recall sheet's notes are free text on the same booking.
+    const engineeringLog = log ? (await scrubWalkInSessionChildren(ctx, s, [log], ["notes"]))[0] : log;
+    return { ...redactMoney("sessions", row, await currentMoneySight(ctx)), engineeringLog };
   },
 });
 
@@ -232,6 +240,7 @@ export const create = mutation({
         type: "artist",
         email: normalizeEmail(args.clientEmail) || undefined,
         phone: args.clientPhone?.trim() || undefined,
+        contactOnFile: stampContact(undefined, { email: args.clientEmail, phone: args.clientPhone }, Date.now()),
         genres: [],
         tags: [],
         status: "lead",
@@ -758,6 +767,9 @@ export async function applyStatus(
         lastContactAt: Date.now(),
         status: artist?.status === "lead" ? "active" : artist?.status,
       });
+      // A completed booking puts the contact it was made with on file for
+      // the assistant (lib/agentAutoSend.ts).
+      await stampBookedContactOnCompletion(ctx, s);
       const invoiceId = await createCompletionInvoice(ctx, s);
       // The engineer's cut, worked out now while the numbers are in front of
       // us rather than in someone's head at the end of the month. Queues only;
@@ -901,6 +913,16 @@ export async function applyReschedule(
   return { rateCents: newRate, startTime, endTime };
 }
 
+/** A mutation's answer without the figure, for a caller who may not see client
+ *  money. The write still happened; only the number is withheld. */
+async function floorView<T extends { rateCents?: number; addOnTotalCents?: number }>(ctx: MutationCtx, result: T): Promise<T> {
+  if ((await currentMoneySight(ctx)).money) return result;
+  const rest = { ...result };
+  delete rest.rateCents;
+  delete rest.addOnTotalCents;
+  return rest;
+}
+
 /** Move a session to a new window (drag-to-reschedule / manual edit). Gated
  *  `sessions.edit`; conflict-checked; recomputes the by-duration rate. */
 export const reschedule = mutation({
@@ -908,7 +930,7 @@ export const reschedule = mutation({
   handler: async (
     ctx,
     { id, startTime, endTime },
-  ): Promise<DirectOr<{ rateCents: number; startTime: number; endTime: number }>> => {
+  ): Promise<DirectOr<{ rateCents?: number; startTime: number; endTime: number }>> => {
     const orgId = await currentOrgWithCapability(ctx, "sessions.edit");
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) throw new Error("Not found");
@@ -917,7 +939,7 @@ export const reschedule = mutation({
       if (endTime <= startTime) throw new Error("The session must end after it starts.");
       return proposeChange(ctx, { orgId, session: s, actor: proposer, proposed: { startTime, endTime } });
     }
-    return applyReschedule(ctx, orgId, s, startTime, endTime);
+    return floorView(ctx, await applyReschedule(ctx, orgId, s, startTime, endTime));
   },
 });
 
@@ -929,7 +951,7 @@ export const extend = mutation({
   handler: async (
     ctx,
     { id, addMinutes },
-  ): Promise<DirectOr<{ rateCents: number; startTime: number; endTime: number }>> => {
+  ): Promise<DirectOr<{ rateCents?: number; startTime: number; endTime: number }>> => {
     const orgId = await currentOrgWithCapability(ctx, "sessions.edit");
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) throw new Error("Not found");
@@ -941,7 +963,7 @@ export const extend = mutation({
       if (endTime <= s.startTime) throw new Error("The session must end after it starts.");
       return proposeChange(ctx, { orgId, session: s, actor: proposer, proposed: { endTime } });
     }
-    return applyReschedule(ctx, orgId, s, s.startTime, endTime);
+    return floorView(ctx, await applyReschedule(ctx, orgId, s, s.startTime, endTime));
   },
 });
 
@@ -952,6 +974,7 @@ export const gearOptions = query({
   args: { id: v.id("sessions") },
   handler: async (ctx, { id }) => {
     const orgId = await currentOrg(ctx);
+    const sight = await currentMoneySight(ctx);
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) return [];
     const around = await ctx.db
@@ -973,7 +996,8 @@ export const gearOptions = query({
           id: e._id,
           name: e.name,
           category: e.category,
-          priceCents: e.rentalPriceCents ?? 0,
+          // A rental price is client money (invoices.read); the floor sees the gear, not the price.
+          ...(sight.money ? { priceCents: e.rentalPriceCents ?? 0 } : {}),
           alreadyOn: already.has(e._id),
           available: !already.has(e._id) && gearAvailable(e, booked),
         };
@@ -1026,7 +1050,7 @@ export const addGear = mutation({
       entityId: id,
       accent: "info",
     });
-    return { rateCents: s.rateCents + priceCents, addOnTotalCents: addOnsTotalCents(addOns) };
+    return floorView(ctx, { rateCents: s.rateCents + priceCents, addOnTotalCents: addOnsTotalCents(addOns) });
   },
 });
 
@@ -1171,8 +1195,11 @@ export const myEngineerRequests = query({
         x.endTime >= now &&
         x.status !== "cancelled",
     );
+    // A walk-in's email or phone typed into the title leaves for a caller
+    // without visitors.read (#221).
+    const shown = await scrubWalkInSessions(ctx, rows, ["title"]);
     return await Promise.all(
-      rows
+      shown
         .sort((a, b) => a.startTime - b.startTime)
         .map(async (x) => {
           const [artist, room] = await Promise.all([
@@ -1314,7 +1341,6 @@ export const overrideEngineerConfirmation = mutation({
     return { ok: true };
   },
 });
-
 
 /** The signed-in team member, or undefined for the demo / system viewer or an
  *  agency user without a seat. Used to stamp who created a booking. */

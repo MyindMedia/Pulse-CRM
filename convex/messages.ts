@@ -1,7 +1,7 @@
 import { v, ConvexError } from "convex/values";
-import { query } from "./_generated/server";
+
 import type { QueryCtx } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalMutation, mutation, query } from "./functions";
 import { currentOrgWithCapability } from "./lib/tenant";
 import { resolveViewer } from "./lib/access";
 import { notify } from "./lib/notify";

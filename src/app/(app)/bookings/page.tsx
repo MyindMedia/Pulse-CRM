@@ -65,7 +65,7 @@ export default function BookingsPage() {
   const rooms = useQuery(api.rooms.list) as BoardRoom[] | undefined;
   const waitlist = useQuery(api.waitlist.list);
   const runNow = useMutation(api.automation.runNow);
-  const { canSeeFinancials } = useCapabilities();
+  const { canSeeClientMoney } = useCapabilities();
   const now = useNow(30_000);
 
   const [view, setView] = React.useState<Exclude<View, "month">>("day");
@@ -143,10 +143,18 @@ export default function BookingsPage() {
       value: (a, b) => b.rateCents - a.rateCents,
       client: (a, b) => a.artistName.localeCompare(b.artistName),
     };
-    const sorted = sessions.filter((s) => s.endTime >= nowTs - RELEVANCE_MS).sort(comparators[sortBy]);
-    for (const s of sorted) empty[laneFor(s)].push(s);
+    // "Highest value" is a money sort: without client money it falls back to date.
+    const sorted = sessions
+      .filter((s) => s.endTime >= nowTs - RELEVANCE_MS)
+      .sort(comparators[sortBy === "value" && !canSeeClientMoney ? "date_asc" : sortBy]);
+    for (const s of sorted) {
+      const lane = laneFor(s);
+      // Paid / balance lanes are payment state. Without client money, every
+      // live booking sits in one "Confirmed" lane; nothing says paid or unpaid.
+      empty[!canSeeClientMoney && lane === "paidInFull" ? "balanceDue" : lane].push(s);
+    }
     return empty;
-  }, [sessions, sortBy, nowTs, RELEVANCE_MS]);
+  }, [sessions, sortBy, nowTs, RELEVANCE_MS, canSeeClientMoney]);
   const totals = React.useMemo(() => {
     if (!sessions) return null;
     let holds = 0;
@@ -154,14 +162,15 @@ export default function BookingsPage() {
     let paid = 0;
     let collected = 0;
     for (const s of sessions) {
+      if (s.status === "tentative") holds += 1;
+      if (!canSeeClientMoney) continue;
       const m = bookingMoney(s);
       collected += m.paid;
-      if (s.status === "tentative") holds += 1;
       if (s.status === "confirmed" && !m.fullyPaid) balance += 1;
       if (m.fullyPaid && s.status !== "cancelled") paid += 1;
     }
     return { holds, balance, paid, collected };
-  }, [sessions]);
+  }, [sessions, canSeeClientMoney]);
 
   const title = anchor === null ? "Bookings" : view === "day"
     ? new Date(anchor).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
@@ -248,13 +257,13 @@ export default function BookingsPage() {
             )}
           </div>
         </Chassis>
-        <SelectedBooking s={selected} money={canSeeFinancials} now={now ?? 0} onOpenSheet={setSheet} />
+        <SelectedBooking s={selected} money={canSeeClientMoney} now={now ?? 0} onOpenSheet={setSheet} />
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[2.2fr_1fr]">
         <AtAGlance
           g={glance}
-          money={canSeeFinancials}
+          money={canSeeClientMoney}
           title={isToday || !ready ? "Today at a glance" : `${new Date(anchor).toLocaleDateString("en-US", { weekday: "long" })} at a glance`}
         />
         <SessionPrep s={selected} />
@@ -280,14 +289,15 @@ export default function BookingsPage() {
               <SelectContent>
                 <SelectItem value="date_asc">Soonest first</SelectItem>
                 <SelectItem value="date_desc">Latest first</SelectItem>
-                <SelectItem value="value">Highest value</SelectItem>
+                {canSeeClientMoney && <SelectItem value="value">Highest value</SelectItem>}
                 <SelectItem value="client">Client A-Z</SelectItem>
               </SelectContent>
             </Select>
             {totals && (
               <p className="font-mono text-xs text-steel">
-                {totals.holds} holds · {totals.balance} awaiting balance · {totals.paid} paid in full
-                {canSeeFinancials ? ` · ${fmtMoney(totals.collected, { compact: true })} collected` : ""}
+                {canSeeClientMoney
+                  ? `${totals.holds} holds · ${totals.balance} awaiting balance · ${totals.paid} paid in full · ${fmtMoney(totals.collected, { compact: true })} collected`
+                  : `${totals.holds} holds`}
               </p>
             )}
             <Link href="/reports" className="pl-label transition-colors hover:text-gold">
@@ -309,15 +319,21 @@ export default function BookingsPage() {
           ) : (
             <div className="space-y-6">
               <BookingLane title="Holds" description="No holds waiting on a deposit right now." bookings={lanes.holds} accent="gold" onSelect={setSheet} />
-              <BookingLane title="Confirmed - balance due" description="No confirmed bookings are waiting on a balance." bookings={lanes.balanceDue} accent="info" onSelect={setSheet} />
-              <BookingLane title="Paid in full" description="No bookings are fully paid yet." bookings={lanes.paidInFull} accent="positive" onSelect={setSheet} />
+              {canSeeClientMoney ? (
+                <>
+                  <BookingLane title="Confirmed - balance due" description="No confirmed bookings are waiting on a balance." bookings={lanes.balanceDue} accent="info" onSelect={setSheet} />
+                  <BookingLane title="Paid in full" description="No bookings are fully paid yet." bookings={lanes.paidInFull} accent="positive" onSelect={setSheet} />
+                </>
+              ) : (
+                <BookingLane title="Confirmed" description="No confirmed bookings right now." bookings={lanes.balanceDue} accent="info" onSelect={setSheet} />
+              )}
               <BookingLane title="Released / cancelled" description="No released or cancelled bookings." bookings={lanes.released} accent="neutral" collapsible defaultOpen={false} onSelect={setSheet} />
             </div>
           )}
         </Section>
         <div className="space-y-4">
           <WaitlistPanel />
-          <RecentPaymentsPanel />
+          {canSeeClientMoney && <RecentPaymentsPanel />}
           <MessagesPanel />
         </div>
       </div>

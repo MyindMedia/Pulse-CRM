@@ -1,6 +1,6 @@
 import { fileUrl } from "./lib/media";
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import { requireCapability, resolveViewer } from "./lib/access";
 import { DEMO_ORG } from "./lib/tenant";

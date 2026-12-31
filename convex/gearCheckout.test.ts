@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "./schema";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { ALL_FEATURES, CAPABILITY_TIER, type TierKey } from "./lib/pricing";
 import { hasCapability } from "./lib/entitlements";
 import { generateCode, normalizeCode } from "./lib/gearCode";
@@ -128,7 +129,7 @@ describe("overdue", () => {
 });
 
 describe("overdue sweep paging", () => {
-  async function insertRow(t: ReturnType<typeof convexTest>, orgId: string, equipmentId: any, name: string, dueAt: number) {
+  async function insertRow(t: ReturnType<typeof convexTest>, orgId: string, equipmentId: Id<"equipment">, name: string, dueAt: number) {
     return t.run((ctx) =>
       ctx.db.insert("gearCheckouts", {
         orgId, equipmentId, equipmentName: name, holderKind: "rental", holderLabel: "X",

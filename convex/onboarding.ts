@@ -1,6 +1,6 @@
 import { fileUrl } from "./lib/media";
-import { query, QueryCtx, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { QueryCtx, MutationCtx } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { currentOrg } from "./lib/tenant";
 import { orgGate } from "./lib/tier";
@@ -183,7 +183,6 @@ export const acceptTerms = mutation({
     return { acceptedAt: Date.now() };
   },
 });
-
 
 /* ============================================================
    "Switch on what you use" - the last onboarding step.

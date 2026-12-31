@@ -48,3 +48,23 @@ export function findByEmail<T extends { email?: string | null }>(
 export function validEmail(email: string | undefined): boolean {
   return Boolean(email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
 }
+
+/** The inbox an address delivers to, for "one trial per person" checks only.
+ *  Lowercased and trimmed, the "+tag" suffix of the local part removed, and
+ *  for Gmail and Googlemail the dots in the local part removed too (Google
+ *  ignores them). Never use this for storing or for sign-in matching: it is
+ *  deliberately looser than normalizeEmail(). */
+export function canonicalInbox(raw: string | null | undefined): string {
+  const email = normalizeEmail(raw);
+  const at = email.lastIndexOf("@");
+  if (at <= 0) return email;
+  let local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  const plus = local.indexOf("+");
+  if (plus > 0) local = local.slice(0, plus);
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    local = local.replace(/\./g, "");
+    return `${local}@gmail.com`;
+  }
+  return `${local}@${domain}`;
+}

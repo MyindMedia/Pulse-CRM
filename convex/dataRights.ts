@@ -17,9 +17,10 @@
    clients) and audited. Erasure requires an owner/manager capability.
    ============================================================ */
 import { v } from "convex/values";
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
-import { currentOrgWithCapability, currentActor } from "./lib/tenant";
+import { mutation, query } from "./functions";
+import { currentOrgWithCapability, currentActor, currentMoneySight } from "./lib/tenant";
+import { resolveViewer } from "./lib/access";
+import { walkInContactsHidden } from "./lib/visitorContacts";
 import { redactText, piiTerms } from "./lib/redact";
 import { normalizePhone } from "./lib/phone";
 
@@ -31,6 +32,10 @@ export const exportArtist = query({
     const orgId = await currentOrgWithCapability(ctx, "artists.read");
     const artist = await ctx.db.get(artistId);
     if (!artist || artist.orgId !== orgId) return null;
+    // The export is the client's contact record. A walk-in's is not for a
+    // caller without visitors.read (#221 M2): null, as for a missing client.
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+    if (walkInContactsHidden(artist, caps)) return null;
 
     const [sessions, invoices, songs, opps, messages, waitlist] = await Promise.all([
       ctx.db.query("sessions").withIndex("by_artist", (q) => q.eq("artistId", artistId)).collect(),
@@ -45,6 +50,11 @@ export const exportArtist = query({
     const orgPayments = await ctx.db.query("payments").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     const payments = orgPayments.filter((p) => sessionIds.has(p.sessionId));
 
+    // The export itself stays on artists.read (GDPR portability of the
+    // client's record). Figures are client money: invoices.read. Without it
+    // the bundle still names the client, their sessions and messages, but
+    // drops lifetime value, rates, invoice/payment amounts and opportunity values.
+    const money = (await currentMoneySight(ctx)).money;
     return {
       exportedAt: Date.now(),
       subject: {
@@ -53,6 +63,7 @@ export const exportArtist = query({
         type: artist.type,
         email: artist.email ?? null,
         phone: artist.phone ?? null,
+        contactOnFile: artist.contactOnFile ?? null,
         location: artist.location ?? null,
         instagram: artist.instagram ?? null,
         spotify: artist.spotify ?? null,
@@ -60,17 +71,32 @@ export const exportArtist = query({
         tags: artist.tags,
         notes: artist.notes ?? null,
         status: artist.status,
-        lifetimeValueCents: artist.lifetimeValueCents,
+        ...(money ? { lifetimeValueCents: artist.lifetimeValueCents } : {}),
         sessionCount: artist.sessionCount,
         source: artist.source ?? null,
         createdAt: artist._creationTime,
         erasedAt: artist.erasedAt ?? null,
       },
-      sessions: sessions.map((s) => ({ id: s._id, title: s.title, serviceType: s.serviceType, startTime: s.startTime, endTime: s.endTime, status: s.status, rateCents: s.rateCents, notes: s.notes ?? null })),
-      invoices: invoices.map((i) => ({ id: i._id, number: i.number, status: i.status, amountCents: i.amountCents, dueDate: i.dueDate, paidAt: i.paidAt ?? null })),
-      payments: payments.map((p) => ({ id: p._id, kind: p.kind, amountCents: p.amountCents, status: p.status, paidAt: p.paidAt ?? null })),
+      sessions: sessions.map((s) => ({
+        id: s._id, title: s.title, serviceType: s.serviceType, startTime: s.startTime, endTime: s.endTime, status: s.status,
+        ...(money ? { rateCents: s.rateCents } : {}),
+        notes: s.notes ?? null,
+      })),
+      invoices: invoices.map((i) => ({
+        id: i._id, number: i.number, status: i.status,
+        ...(money ? { amountCents: i.amountCents } : {}),
+        dueDate: i.dueDate, paidAt: i.paidAt ?? null,
+      })),
+      payments: payments.map((p) => ({
+        id: p._id, kind: p.kind,
+        ...(money ? { amountCents: p.amountCents } : {}),
+        status: p.status, paidAt: p.paidAt ?? null,
+      })),
       songs: songs.map((s) => ({ id: s._id, title: s.title, stage: s.stage })),
-      opportunities: opps.map((o) => ({ id: o._id, title: o.title, stage: o.stage, valueCents: o.valueCents })),
+      opportunities: opps.map((o) => ({
+        id: o._id, title: o.title, stage: o.stage,
+        ...(money ? { valueCents: o.valueCents } : {}),
+      })),
       messages: messages.map((m) => ({ id: m._id, direction: m.direction, subject: m.subject, body: m.body, channel: m.channel, sentBy: m.sentBy ?? null, at: m._creationTime })),
       waitlist: waitlist.map((w) => ({ id: w._id })),
     };
@@ -104,6 +130,8 @@ export const eraseArtist = mutation({
       spotify: undefined,
       notes: undefined,
       tags: [],
+      // The assistant's contact-on-file stamp holds the email and phone too.
+      contactOnFile: undefined,
       erasedAt: Date.now(),
     });
 
@@ -113,6 +141,8 @@ export const eraseArtist = mutation({
       await ctx.db.patch(s._id, {
         title: redactText(s.title, terms) ?? s.title,
         notes: redactText(s.notes, terms),
+        // The contact a public booking was made with.
+        bookedContact: undefined,
       });
       scrubbed++;
     }

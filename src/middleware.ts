@@ -1,5 +1,5 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { NextRequest, NextResponse, type NextFetchEvent } from "next/server";
 import { IS_STAGING } from "@/lib/deploy-env";
 import {
   PRIMARY_ORIGIN,
@@ -44,6 +44,11 @@ const isPublicRoute = createRouteMatcher([
   "/terms",
   "/support", // the App Store listing's support URL - App Review opens it signed out
   "/mobile", // the App Store download page - must be reachable signed out and scrapeable
+  "/mobile/(.*)", // its social card (opengraph-image, twitter-image) — a bare "/mobile" does not cover these
+  // The kiosk renders its own signed-out prompt (src/app/kiosk). Letting the
+  // page load instead of redirecting to /sign-in keeps an embedded kiosk
+  // frameable; session data stays behind the Convex auth checks.
+  "/kiosk",
   "/.well-known/apple-app-site-association", // iOS Universal Link verification
   "/plaid/oauth", // native bank OAuth returns without requiring a web login
   "/google/callback", // Google OAuth return: forwards to Convex, which redirects into the app
@@ -96,6 +101,16 @@ const isPublicRoute = createRouteMatcher([
   "/mypulse/(.*)",
   "/__clerk(.*)", // satellite Frontend API proxy - handled by frontendApiProxy
 ]);
+
+
+/** Whether a signed-out request should skip auth.protect(). Used by tests;
+ *  scrapers hit these paths on Clerk-keyed builds and a 307 to /sign-in
+ *  hands them the login page instead of the image. */
+export function isPublicPath(pathname: string): boolean {
+  const url = new URL(pathname, "https://studiopulse.tech");
+  return isPublicRoute(new NextRequest(url));
+}
+
 
 const handler = CLERK_ENABLED
   ? clerkMiddleware(
@@ -192,6 +207,11 @@ function expireStaleClientCookie(req: NextRequest, res: Awaited<ReturnType<typeo
 }
 
 /** The UI lab is a staging tool; production answers it with a real 404. */
+/** True for the no-hyphen alias of /sign-up. */
+export function isSignupAlias(pathname: string): boolean {
+  return pathname === "/signup" || pathname === "/signup/";
+}
+
 export function isProductionUiLab(pathname: string, staging: boolean): boolean {
   return !staging && (pathname === "/ui-lab" || pathname.startsWith("/ui-lab/"));
 }
@@ -199,6 +219,12 @@ export function isProductionUiLab(pathname: string, staging: boolean): boolean {
 /* Where /demo sends people. Also set in netlify.toml, which answers first in
    production; keep the two the same. */
 const DEMO_FORM_URL = "https://go.studiopulse.tech/demo";
+
+/** /demo and /demo/ both go to the demo form. The trailing-slash form used to
+ *  miss the exact-match check, fall through to Clerk, and land on /sign-in. */
+export function isDemoPath(pathname: string): boolean {
+  return pathname === "/demo" || pathname === "/demo/";
+}
 
 export default async function middleware(req: NextRequest, event: NextFetchEvent) {
   // The page's own notFound() runs after Next has begun streaming, so it can
@@ -209,8 +235,15 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
       headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" },
     });
   }
+  // /signup (no hyphen) is a common guess for /sign-up (QA-19). Send it to
+  // the real page, query string kept, before Clerk can treat it as private.
+  if (isSignupAlias(req.nextUrl.pathname)) {
+    const target = new URL("/sign-up", req.url);
+    target.search = req.nextUrl.search;
+    return expireStaleClientCookie(req, NextResponse.redirect(target, 308));
+  }
   // Public product-demo redirect must run before Clerk protects app routes.
-  if (req.nextUrl.pathname === "/demo") {
+  if (isDemoPath(req.nextUrl.pathname)) {
     // The demo form shows under our own address: go.studiopulse.tech/demo is a
     // short link that frames the form, so the visitor never lands on the form
     // host's domain. The query string rides along so UTM tags reach the lead.
@@ -222,9 +255,27 @@ export default async function middleware(req: NextRequest, event: NextFetchEvent
   return expireStaleClientCookie(req, res);
 }
 
+
+/* Static files the middleware matcher skips, so Clerk cannot 307 them to
+   /sign-in. The extension group must stay in lockstep with `config.matcher`
+   below (the test in middleware.static.test.ts checks both). avif is required:
+   the hero desk <picture> prefers /hero/desk-*.avif, and a 307 HTML body does
+   not fall back to the WebP source. */
+export const MIDDLEWARE_STATIC_EXT_GROUP =
+  "html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|mp4|webm|mov|m4v|mp3|wav|ogg|vtt|vcf";
+
+const SKIPPED_STATIC = new RegExp(`^[^?]*\\.(?:${MIDDLEWARE_STATIC_EXT_GROUP})$`);
+
+/** True when Next will not run this middleware for the path (static asset). */
+export function isSkippedStaticPath(pathname: string): boolean {
+  const path = pathname.split("?")[0];
+  const body = path.startsWith("/") ? path.slice(1) : path;
+  return body.startsWith("_next") || SKIPPED_STATIC.test(body);
+}
+
 export const config = {
   matcher: [
-    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|mp4|webm|mov|m4v|mp3|wav|ogg|vtt|vcf)).*)",
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|mp4|webm|mov|m4v|mp3|wav|ogg|vtt|vcf)).*)",
     "/(api|trpc)(.*)",
     // Satellite FAPI proxy: must be matched explicitly - ClerkJS loads
     // /__clerk/npm/...clerk.browser.js, and .js is excluded above.

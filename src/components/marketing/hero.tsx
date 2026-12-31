@@ -7,6 +7,13 @@ import { gsap } from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { HERO_SCREEN_SIZES, HeroScreens, heroScreenSrcSet } from "./hero-screens";
+import {
+  DESK_HEIGHT,
+  DESK_IMG_SRC,
+  DESK_SIZES,
+  DESK_WIDTH,
+  deskSrcSet,
+} from "./hero-desk";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
@@ -23,7 +30,6 @@ const CAPABILITIES = [
 ];
 
 const MONITOR_SRC = "/monitor-stand.webp";
-const DESK_SRC = "/hero-scene.webp";
 
 export function Hero() {
   const root = React.useRef<HTMLElement>(null);
@@ -66,7 +72,6 @@ export function Hero() {
       // ENTRANCE waits (below) for the stage images to decode. Creating the
       // pin late was what stalled the wheel: two viewports of pin spacer that
       // Lenis had never measured.
-      const mountedAt = performance.now();
 
       // The monitor's transform-origin is its BASE (bottom center), and the
       // desk render is sized + welded to that base in the markup, so every
@@ -99,33 +104,20 @@ export function Hero() {
 
           // The entrance is built once the frame, the desk and the first screen
           // have DECODED (capped at 4s), so the screen can never appear
-          // on cue while the frame is still downloading. The wait is
-          // subtracted from the entrance delay, so on a fast connection the
-          // timing against the SiteReveal wipe is unchanged.
+          // on cue while the frame is still downloading.
           const buildEntrance = () => {
-            // Entrance: headline lines clip + rise, the desk fades up, then the
-            // monitor swivels up into its settle pose standing on the desk, then
-            // the supporting copy/CTAs fade up. Delayed so it begins as the
-            // SiteReveal columns wipe away.
-            const waited = (performance.now() - mountedAt) / 1000;
-              const entranceDelay = Math.max(0, 1.35 - waited);
-              const tl = gsap.timeline({ defaults: { ease: "power3.out" }, delay: entranceDelay });
+            // Entrance, starting from VISIBLE (QA #225 round 3). The hero used
+            // to wait for the SiteReveal wipe (removed) and start clipped or at
+            // opacity 0, so the headline, desk and CTA stayed hidden for about
+            // 2-3 s. Now nothing waits and nothing starts hidden: the headline
+            // only settles up a few pixels, the desk and copy are untouched,
+            // and the monitor swivels into its settle pose at full opacity.
+            const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
             tl.fromTo(
               "[data-hero-line]",
-              { yPercent: 115, clipPath: "inset(0 0 100% 0)" },
-              { yPercent: 0, clipPath: "inset(0 0 -10% 0)", duration: 0.9, stagger: 0.12 },
+              { yPercent: 6 },
+              { yPercent: 0, duration: 0.6, stagger: 0.08 },
             )
-              // The studio desk is visible from the start - it is the surface
-              // the monitor stands on, not a late-arriving backdrop. This is the
-              // ONLY tween that touches the ledge: a second (scrub) tween on the
-              // same property re-renders the hidden from-state when scrubbing
-              // backwards past it, blinking the desk out.
-              .fromTo(
-                "[data-hero-ledge]",
-                { autoAlpha: 0 },
-                { autoAlpha: 1, duration: 0.5 },
-                "-=0.5",
-              )
               // The swing is the entrance. Three things keep the frame and the
               // screen reading as ONE object while it happens:
               //  - it starts with the desk (same instant), not 0.3s after it,
@@ -143,16 +135,10 @@ export function Hero() {
                 "<",
               )
               .fromTo(
-                "[data-hero-monitor]",
-                { opacity: 0 },
-                { opacity: 1, duration: 0.1, ease: "none" },
-                "<",
-              )
-              .fromTo(
                 "[data-hero-fade]",
-                { y: 24, opacity: 0 },
-                { y: 0, opacity: 1, duration: 0.7, stagger: 0.1 },
-                "-=0.6",
+                { y: 8 },
+                { y: 0, duration: 0.5, stagger: 0.06 },
+                "<",
               );
           };
 
@@ -311,19 +297,17 @@ export function Hero() {
 
   return (
     <>
-    {/* The monitor frame, the desk it stands on and the first screen are the
-        images the entrance waits for. React hoists these hints into <head>,
-        so the browser asks for them at the top of the waterfall instead of
-        when the parser reaches the stage markup. */}
-    <link rel="preload" as="image" href={MONITOR_SRC} fetchPriority="high" />
-    <link rel="preload" as="image" href={DESK_SRC} fetchPriority="high" />
+    {/* The monitor frame and the first screen are the other images the
+        entrance waits for. React hoists these hints into <head>. They are NOT
+        high priority: the only high-priority image on "/" is the desk (the LCP
+        element), whose preload comes from the server page (src/app/page.tsx). */}
+    <link rel="preload" as="image" href={MONITOR_SRC} />
     <link
       rel="preload"
       as="image"
       type="image/webp"
       imageSrcSet={heroScreenSrcSet("overview")}
       imageSizes={HERO_SCREEN_SIZES}
-      fetchPriority="high"
     />
     <section
       ref={root}
@@ -338,15 +322,13 @@ export function Hero() {
           edge, standing ~5ft behind the desk in low light. They live on the
           section (not the stage), so when the stage glides up on scroll the
           desk moves while they hold still - background parallax that sells
-          the depth. Tagged data-hero-ledge to share the scene's entrance
-          fade. Desktop only: on small screens they would crowd the frame. */}
+          the depth. They fade in with the entrance (data-hero-bgspeaker). Desktop only: on small screens they would crowd the frame. */}
       {(["left", "right"] as const).map((side) => (
         <div
           key={side}
-          data-hero-ledge
           data-hero-bgspeaker
           aria-hidden
-          className="hero-speaker pointer-events-none absolute bottom-[38%] z-0 hidden select-none opacity-85 motion-safe:opacity-0 lg:block"
+          className="hero-speaker pointer-events-none absolute bottom-[38%] z-0 hidden select-none opacity-85 lg:block"
           style={{ [side]: "-3.5%" } as React.CSSProperties}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -376,14 +358,16 @@ export function Hero() {
       />
 
       {/* Content stage */}
-      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center text-center">
+      {/* md:static so the CTA group below can anchor to the section (the
+          pinned hero) instead of this wrapper. */}
+      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-center text-center md:static">
         {/* Headline: "Run your studio with" over the giant Pulse brand lockup
             that the monitor rises up to overlap. */}
         <h1 data-hero-exit className="chrome-display mt-6 flex flex-col items-center leading-[0.82]">
           <span className="block overflow-hidden">
             <span
               data-hero-line
-              className="chrome-fill block text-[clamp(1.6rem,4.6vw,3.9rem)] tracking-[0.01em] motion-safe:[clip-path:inset(0_0_100%_0)]"
+              className="chrome-fill block text-[clamp(1.6rem,4.6vw,3.9rem)] tracking-[0.01em]"
             >
               Run your studio with
             </span>
@@ -393,18 +377,16 @@ export function Hero() {
               wrapper or its bottom gets cut off. */}
           <span data-hero-ghost className="mt-[0.35em] block">
             <span className="block overflow-hidden">
-              <span data-hero-line className="block whitespace-nowrap motion-safe:[clip-path:inset(0_0_100%_0)]">
-                <span className="sr-only">Pulse</span>
+              <span data-hero-line className="block whitespace-nowrap">
+                <span className="sr-only">Pulse OS</span>
                 <picture style={{ display: "contents" }}>
                   <source type="image/webp" srcSet="/pulse-logo-main.webp" />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/pulse-logo-main.png"
                     alt=""
                     aria-hidden
                     width={1000}
                     height={297}
-                    fetchPriority="high"
                     draggable={false}
                     className="mx-auto block h-auto w-[clamp(10rem,32vw,28rem)] select-none"
                   />
@@ -450,26 +432,39 @@ export function Hero() {
                 base, so the plate rests on that surface at top-center. The
                 scene keeps its own natural lighting - no color-wash overlays. */}
             <div
-              data-hero-ledge
+              data-hero-desk
               aria-hidden
-              className="pointer-events-none absolute left-1/2 top-full z-0 w-[230%] max-w-none select-none opacity-85 motion-safe:opacity-0"
+              className="pointer-events-none absolute left-1/2 top-full z-0 w-[230%] max-w-none select-none opacity-85"
               style={{ transform: "translate(-50%, -41.6%)" }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={DESK_SRC}
-                alt=""
-                draggable={false}
-                className="block w-full"
-                style={{
-                  maskImage:
-                    "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
-                  maskComposite: "intersect",
-                  WebkitMaskImage:
-                    "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
-                  WebkitMaskComposite: "source-in",
-                }}
-              />
+              {/* The LCP element of "/". Sized (3200x1801) so it reserves its
+                  box, responsive AVIF/WebP (800/1600/3200w) so a phone at 2x
+                  fetches ~1600px instead of 3200px, and the one image on the
+                  page with fetchPriority high. Never lazy. */}
+              <picture style={{ display: "contents" }}>
+                <source type="image/avif" srcSet={deskSrcSet("avif")} sizes={DESK_SIZES} />
+                <source type="image/webp" srcSet={deskSrcSet("webp")} sizes={DESK_SIZES} />
+                <img
+                  src={DESK_IMG_SRC}
+                  srcSet={deskSrcSet("webp")}
+                  sizes={DESK_SIZES}
+                  width={DESK_WIDTH}
+                  height={DESK_HEIGHT}
+                  alt=""
+                  fetchPriority="high"
+                  decoding="async"
+                  draggable={false}
+                  className="block h-auto w-full"
+                  style={{
+                    maskImage:
+                      "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
+                    maskComposite: "intersect",
+                    WebkitMaskImage:
+                      "linear-gradient(to bottom, transparent 0%, #000 14%, #000 96%, transparent 100%), linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
+                    WebkitMaskComposite: "source-in",
+                  }}
+                />
+              </picture>
             </div>
             {/* Contact shadow welding the stand base to the desk surface. It
                 lives outside the rotating monitor (a ground shadow stays on
@@ -489,7 +484,7 @@ export function Hero() {
                 center): every rotate/scale swivels it in place on the desk. */}
           <div
             data-hero-monitor
-            className="relative z-10 w-full will-change-transform [transform-style:preserve-3d] [transform-origin:50%_100%] motion-safe:opacity-0"
+            className="relative z-10 w-full will-change-transform [transform-style:preserve-3d] [transform-origin:50%_100%]"
             style={{ transform: "rotateY(0deg) scale(0.8)" }}
           >
             {/* 3D body: a back face + left side wall extruded behind the flat
@@ -522,7 +517,6 @@ export function Hero() {
               aria-hidden
               width={734}
               height={573}
-              fetchPriority="high"
               decoding="async"
               draggable={false}
               className="block h-auto w-full select-none drop-shadow-[0_50px_120px_rgba(0,0,0,0.7)]"
@@ -617,28 +611,38 @@ export function Hero() {
         <p
           data-hero-fade
           data-hero-exit
-          className="font-grotesk mx-auto mt-10 max-w-[540px] text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-mist/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.85),0_2px_18px_rgba(0,0,0,0.7)] motion-safe:opacity-0"
+          className="font-grotesk mx-auto mt-10 max-w-[540px] text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-mist/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.85),0_2px_18px_rgba(0,0,0,0.7)]"
         >
           Bookings, payments, staff shifts, inventory and song rights in one place,
           with an AI manager that suggests the next step and does it when you approve, so your team runs
           sessions instead of chasing admin.
         </p>
 
+        {/* The CTA group is deliberately NOT data-hero-exit: the exit fade
+            took the primary "Start 14-day free trial" button to opacity 0 and
+            visibility hidden before it scrolled into view on laptop-height
+            screens (QA on #224, N1). On md+ screens the hero is taller than
+            the viewport and pinned, so the group sat below the fold for the
+            whole pin. It is anchored near the bottom of the first viewport
+            instead, stays visible and focusable through the whole hero
+            animation, and scrolls away with the hero once the pin ends.
+            Below md the group is in the first viewport already and stays in
+            normal flow. */}
         <div
           data-hero-fade
-          data-hero-exit
-          className="mt-9 flex flex-wrap items-center justify-center gap-3 motion-safe:opacity-0"
+          data-hero-cta
+          className="mt-9 flex flex-wrap items-center justify-center gap-3 md:absolute md:inset-x-0 md:top-[calc(100dvh-5.5rem)] md:z-30 md:mt-0"
         >
           <Link
-            href="#contact"
+            href="/pricing"
             className="group inline-flex items-center gap-2 rounded-chrome bg-gold px-7 py-3 font-grotesk text-sm font-semibold uppercase tracking-[0.04em] text-gold-ink transition-all duration-200 hover:-translate-y-0.5 hover:bg-gold-bright focus-visible:outline-2 focus-visible:outline-gold focus-visible:outline-offset-2"
           >
-            Get started
+            Start 14-day free trial
             <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-0.5" />
           </Link>
           <Link
             href="/pricing"
-            className="chrome-ghost chrome-ghost-gold inline-flex items-center gap-2 rounded-chrome px-7 py-3 font-grotesk text-sm font-semibold uppercase tracking-[0.04em] text-mist transition-colors hover:text-gold focus-visible:outline-2 focus-visible:outline-gold focus-visible:outline-offset-2"
+            className="chrome-ghost chrome-ghost-gold inline-flex items-center gap-2 rounded-chrome md:bg-obsidian/90 px-7 py-3 font-grotesk text-sm font-semibold uppercase tracking-[0.04em] text-mist transition-colors hover:text-gold focus-visible:outline-2 focus-visible:outline-gold focus-visible:outline-offset-2"
           >
             See pricing
           </Link>
@@ -653,10 +657,10 @@ export function Hero() {
         top of the desk image. */}
     <div className="relative z-10 flex items-center gap-6 border-b border-t border-graphite/40 bg-obsidian px-4 py-4 lg:px-8">
       <div className="chrome-meta hidden shrink-0 items-center gap-5 text-steel/80 lg:flex">
-        <span>Pulse</span>
-        <span className="text-steel/40">\u00B7</span>
-        <span>Studio OS</span>
-        <span className="text-steel/40">\u00B7</span>
+        <span>Pulse OS</span>
+        <span className="text-steel">{"\u00B7"}</span>
+        <span>the Pulse app</span>
+        <span className="text-steel">{"\u00B7"}</span>
         {/* Live locale clock - effect-initialized, nbsp placeholder pre-hydration. */}
         <span suppressHydrationWarning>{clock ?? "\u00A0"}</span>
       </div>
@@ -666,7 +670,7 @@ export function Hero() {
           {[0, 1].map((copy) => (
             <ul key={copy} className="flex shrink-0 items-center" aria-hidden={copy === 1}>
               {CAPABILITIES.map((c) => (
-                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel/70">
+                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel">
                   <span className="size-1 rounded-full bg-gold/70" />
                   {c}
                 </li>
