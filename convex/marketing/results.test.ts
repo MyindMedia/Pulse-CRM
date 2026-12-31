@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { convexTest } from "convex-test";
 import schema from "../schema";
 import { api, internal } from "../_generated/api";
+import { dayKey } from "../bookingFunnel";
 
 const DAY = 86_400_000;
 
@@ -16,13 +17,13 @@ describe("marketing results", () => {
       const base = { orgId: "org1", template: "rate_promo" as const, status: "published" as const, caption: "A", media: [], accountIds: [], scheduledFor: now - 5 * DAY, timezone: "UTC", ghlType: "post" as const, submittedBy: "u1", createdAt: now, updatedAt: now };
       const postA = await ctx.db.insert("socialPosts", { ...base, promoId: promoA, publishedAt: now - 5 * DAY });
       const postB = await ctx.db.insert("socialPosts", { ...base, caption: "B", publishedAt: now - 5 * DAY });
-      const visit = (extra: Record<string, unknown>) => ctx.db.insert("bookingVisits", { orgId: "org1", visitorKey: Math.random().toString(), step: "page", day: "2026-08-20", createdAt: now - 4 * DAY, ...extra } as never);
+      const visit = (extra: Record<string, unknown>) => ctx.db.insert("bookingVisits", { orgId: "org1", visitorKey: Math.random().toString(), step: "page", day: dayKey(now - 4 * DAY), createdAt: now - 4 * DAY, ...extra } as never);
       await visit({ postId: postA }); await visit({ postId: postA }); await visit({ postId: postB });
-      const booked = (extra: Record<string, unknown>) => ctx.db.insert("bookingVisits", { orgId: "org1", visitorKey: Math.random().toString(), step: "booked", day: "2026-08-21", createdAt: now - 3 * DAY, amountCents: 20000, ...extra } as never);
+      const booked = (extra: Record<string, unknown>) => ctx.db.insert("bookingVisits", { orgId: "org1", visitorKey: Math.random().toString(), step: "booked", day: dayKey(now - 3 * DAY), createdAt: now - 3 * DAY, amountCents: 20000, ...extra } as never);
       await booked({ postId: postA });                 // link click
       await booked({ code: "A20" });                   // code only, still post A
       await booked({ postId: postB, code: "A20" });    // postId wins: post B
-      await ctx.db.insert("bookingVisits", { orgId: "org1", visitorKey: "late", step: "booked", day: "2026-09-10", createdAt: now + 10 * DAY, amountCents: 99900, postId: postA } as never); // outside window
+      await ctx.db.insert("bookingVisits", { orgId: "org1", visitorKey: "late", step: "booked", day: dayKey(now + 10 * DAY), createdAt: now + 10 * DAY, amountCents: 99900, postId: postA } as never); // outside window
       return { postA, postB };
     });
     const owner = t.withIdentity({ subject: "u1", name: "Owner", orgId: "org1" });

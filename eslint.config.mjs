@@ -30,6 +30,16 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // The chart kit under src/components/charts is animation code that
+    // deliberately reads and writes refs during render (springs that must
+    // jump on the first active frame, portal containers read from a ref after
+    // mount, "latest value" refs). React Compiler's refs rule flags 23 of
+    // those. They are scoped here, as a warning, rather than disabled one by
+    // one; every other directory keeps the rule as an error.
+    files: ["src/components/charts/**/*.{ts,tsx}"],
+    rules: { "react-hooks/refs": "warn" },
+  },
+  {
     // The native clients' change feed is built out of triggers, and a trigger
     // only fires for a mutation defined through `convex/functions.ts`. A file
     // that reaches past it to the raw constructor compiles, passes review and
