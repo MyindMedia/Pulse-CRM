@@ -2,9 +2,11 @@
 
 import { ReactNode, useCallback, useMemo } from "react";
 import { ConvexReactClient, ConvexProvider, ConvexProviderWithAuth } from "convex/react";
+import { usePathname } from "next/navigation";
 import { ClerkProvider, useAuth } from "@clerk/nextjs";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import { resolveConvexUrl } from "@/lib/convex-url";
+import { isMarketingPath } from "@/lib/marketing-routes";
 
 /*
  * Pulse boots in two modes so it runs whether or not Clerk is configured yet:
@@ -60,6 +62,10 @@ export function ConvexClientProvider({
   children: ReactNode;
   isSatellite?: boolean;
 }) {
+  // Public marketing pages never boot Clerk (see src/lib/marketing-routes.ts):
+  // no clerk-js, no Clerk UI, no /v1/environment or /v1/client on a signed-out
+  // visit. Navigating on to /sign-in or the app mounts ClerkProvider then.
+  const marketing = isMarketingPath(usePathname());
   const convex = useMemo(
     () => (CONVEX_URL ? new ConvexReactClient(CONVEX_URL) : null),
     [],
@@ -67,7 +73,7 @@ export function ConvexClientProvider({
 
   if (!convex) return <MissingConvex />;
 
-  if (CLERK_KEY) {
+  if (CLERK_KEY && !marketing) {
     return (
       <ClerkProvider
         publishableKey={CLERK_KEY}

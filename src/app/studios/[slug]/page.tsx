@@ -8,6 +8,7 @@ import { getGooglePlace } from "@/lib/google-places";
 import { jsonLdHtml, SITE_URL } from "@/components/marketing/structured-data";
 import { GoogleRatingBadge, GoogleReviewsSection } from "@/components/google/google-reviews";
 import { money } from "@/lib/format";
+import { SHARE_CARD_IMAGES } from "@/lib/og";
 
 /* Studio Profile (openspec/changes/google-reviews-studio-seo): one Listed
    Studio, server-rendered for search engines and AI assistants, with a way
@@ -55,7 +56,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
       title,
       description,
       url: `/studios/${slug}`,
-      ...(l.heroUrl ? { images: [{ url: l.heroUrl, alt: l.name }] } : {}),
+      images: l.heroUrl ? [{ url: l.heroUrl, alt: l.name }] : SHARE_CARD_IMAGES,
     },
   };
 }
