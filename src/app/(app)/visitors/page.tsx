@@ -21,6 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/page";
+import { CapabilityGuard } from "@/components/shell/capability-guard";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Badge } from "@/components/ui/badge";
@@ -59,6 +60,20 @@ function stamp(ts: number): string {
 }
 
 export default function VisitorsPage() {
+  // Interns don't hold visitors.read (owner decision, H210-R2-04); the server
+  // refuses them too, so this only spares them a page of errors.
+  return (
+    <CapabilityGuard
+      cap="visitors.read"
+      title="The visitor log is for every staff role except intern"
+      description="Interns can't open this page. If you need access, ask an owner or manager to update your role."
+    >
+      <VisitorsView />
+    </CapabilityGuard>
+  );
+}
+
+function VisitorsView() {
   const log = useQuery(api.visitors.list, {});
   const contacts = useQuery(api.visitors.directory, {});
   const org = useQuery(api.orgs.current);

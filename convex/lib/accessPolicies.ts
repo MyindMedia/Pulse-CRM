@@ -32,6 +32,7 @@ export const AGENCY_ROLE_CAPABILITIES: Record<AgencyRole, ReadonlyArray<Capabili
     "engineeringLogs.read", "engineeringLogs.edit",
     "splitsheet.read", "splitsheet.edit", "splitsheet.sign",
     "artists.read", "artists.edit",
+    "visitors.read",   // the front-desk guest log; interns are kept out (owner decision, H210-R2-04)
     "rooms.read", "rooms.edit",
     "equipment.read", "equipment.edit",
     "patch.read", "patch.edit",
@@ -70,6 +71,7 @@ export const AGENCY_ROLE_CAPABILITIES: Record<AgencyRole, ReadonlyArray<Capabili
     "engineeringLogs.read", "engineeringLogs.edit",
     "splitsheet.read", "splitsheet.edit", "splitsheet.sign",
     "artists.read", "artists.edit",
+    "visitors.read",
     "rooms.read", "rooms.edit",
     "equipment.read", "equipment.edit",
     "patch.read", "patch.edit",
@@ -110,6 +112,7 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "engineeringLogs.read", "engineeringLogs.edit",
     "splitsheet.read", "splitsheet.edit", "splitsheet.sign",
     "artists.read", "artists.edit",
+    "visitors.read",
     "rooms.read", "rooms.edit",
     "equipment.read", "equipment.edit",
     "patch.read", "patch.edit",
@@ -141,6 +144,7 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "engineeringLogs.read", "engineeringLogs.edit",
     "splitsheet.read", "splitsheet.edit",
     "artists.read", "artists.edit",
+    "visitors.read",
     "rooms.read", "rooms.edit",
     "equipment.read", "equipment.edit",
     "patch.read", "patch.edit",
@@ -169,6 +173,7 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "engineeringLogs.read", "engineeringLogs.edit",
     "splitsheet.read",
     "artists.read",
+    "visitors.read",
     "rooms.read",
     "equipment.read",
     // Engineers patch the room for a living, so they own the patch document
@@ -189,6 +194,7 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "engineeringLogs.read", "engineeringLogs.edit",
     "splitsheet.read",
     "artists.read",
+    "visitors.read",
     "rooms.read",
     "equipment.read",
     "patch.read", "patch.edit",
@@ -202,6 +208,7 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "deliverables.read",
     "splitsheet.read",
     "artists.read", "artists.edit",
+    "visitors.read",
     // No "invoices.read" - financial visibility is leadership-only
     // (owner / manager / accountant). AR handles relationships, not the books.
     "grants.issue",
@@ -220,6 +227,7 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "engineeringLogs.read", "engineeringLogs.edit",
     "splitsheet.read", "splitsheet.edit", "splitsheet.sign",
     "artists.read",
+    "visitors.read",
     "rooms.read",
     "equipment.read",
     "patch.read", "patch.edit",
@@ -237,6 +245,8 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "deliverables.read",
     "engineeringLogs.read",
     "artists.read",
+    // No "visitors.read": the front-desk guest log (names, emails, phones of
+    // walk-ins) stays out of an intern's reach (owner decision, H210-R2-04).
     "rooms.read",
     "equipment.read",
     // Read only. An intern can trace a signal path but cannot repatch the map.
@@ -250,6 +260,7 @@ export const STUDIO_ROLE_CAPABILITIES: Record<StudioRole, ReadonlyArray<Capabili
     "sessions.read",
     "deliverables.read",
     "artists.read",
+    "visitors.read",
     "invoices.read", "invoices.send",
     "finance.refund",
     "licenses.read", "licenses.edit",
