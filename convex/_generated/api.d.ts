@@ -366,6 +366,7 @@ import type * as pulseWalkthrough_tables from "../pulseWalkthrough/tables.js";
 import type * as push from "../push.js";
 import type * as pushAlerts from "../pushAlerts.js";
 import type * as pushSend from "../pushSend.js";
+import type * as qa221Regression_qa221Fixture from "../qa221Regression/qa221Fixture.js";
 import type * as receipts from "../receipts.js";
 import type * as receptionist from "../receptionist.js";
 import type * as reconcile from "../reconcile.js";
@@ -793,6 +794,7 @@ declare const fullApi: ApiFromModules<{
   push: typeof push;
   pushAlerts: typeof pushAlerts;
   pushSend: typeof pushSend;
+  "qa221Regression/qa221Fixture": typeof qa221Regression_qa221Fixture;
   receipts: typeof receipts;
   receptionist: typeof receptionist;
   reconcile: typeof reconcile;

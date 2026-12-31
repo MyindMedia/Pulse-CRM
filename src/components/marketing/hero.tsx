@@ -642,7 +642,7 @@ export function Hero() {
           </Link>
           <Link
             href="/pricing"
-            className="chrome-ghost chrome-ghost-gold inline-flex items-center gap-2 rounded-chrome px-7 py-3 font-grotesk text-sm font-semibold uppercase tracking-[0.04em] text-mist transition-colors hover:text-gold focus-visible:outline-2 focus-visible:outline-gold focus-visible:outline-offset-2"
+            className="chrome-ghost chrome-ghost-gold inline-flex items-center gap-2 rounded-chrome md:bg-obsidian/90 px-7 py-3 font-grotesk text-sm font-semibold uppercase tracking-[0.04em] text-mist transition-colors hover:text-gold focus-visible:outline-2 focus-visible:outline-gold focus-visible:outline-offset-2"
           >
             See pricing
           </Link>
