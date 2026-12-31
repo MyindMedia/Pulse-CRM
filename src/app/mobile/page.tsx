@@ -5,25 +5,27 @@ import { DownloadBlock } from "@/components/marketing/download-block";
 import { APP_STORE_URL } from "@/components/marketing/app-store";
 import { StudioMockup } from "@/components/marketing/studio-mockup";
 
-/* studiopulse.tech/mobile - the download page for My Studio Pulse, the iPhone
- * app for studios that run on Pulse.
+/* studiopulse.tech/mobile - the download page for the Pulse app, the iPhone
+ * companion to Pulse OS.
  *
- * Says nothing about what Pulse costs. The iPhone app is free and sells
+ * Says nothing about what Pulse OS costs. The Pulse app is free and sells
  * nothing, which is the whole basis of the 3.1.3(f) companion-app case made to
  * App Review; a price on the page that fronts the download is the last place
- * that argument should spring a leak. Studios are onboarded by invitation, so
- * the only call to action here is "get the app", never "buy".
+ * that argument should spring a leak. The only call to action here is "get
+ * the app", never "buy". People without a Pulse OS account are sent to
+ * /pricing for the 14-day trial, not quoted a plan price on this page.
  *
- * Search: the <title> is keyword-shaped like the site root ("Pulse: Recording
- * Studio Management Software"), the h1 and h2s carry "studio" and "iPhone" in
- * plain sentences, and a SoftwareApplication record tells Google this is a
- * free iOS app with its App Store link. The App Store page itself carries the
- * screenshots, so none are repeated here. */
+ * Search: the <title> names the Pulse app as the iPhone companion to Pulse
+ * OS, the h1 and h2s carry "studio" and "iPhone" in plain sentences, and a
+ * SoftwareApplication record tells Google this is a free iOS app with its
+ * App Store link. The App Store page itself carries the screenshots, so none
+ * are repeated here. The JSON-LD name stays the App Store listing name until
+ * Lawrence confirms a change. */
 
 const SITE_URL = "https://studiopulse.tech";
-const TITLE = "My Studio Pulse: Recording Studio App for iPhone";
+const TITLE = "The Pulse app: iPhone companion to Pulse OS";
 const DESCRIPTION =
-  "Free iPhone app for recording studios on Pulse: your team clocks in from their phones and tracks the schedule; you see balances, receipts and the P&L. On the App Store.";
+  "The Pulse app is the free iPhone companion to Pulse OS: your team clocks in from their phones and tracks the schedule; you see balances, receipts and the P&L. On the App Store.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -34,7 +36,7 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     url: "/mobile",
     type: "website",
-    siteName: "Pulse",
+    siteName: "Pulse OS",
   },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
@@ -113,7 +115,7 @@ export default function IosPage() {
         <div className="grid items-center gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
           <div className="flex flex-col items-start gap-7">
             <p className="font-meta text-[0.6875rem] uppercase tracking-[0.18em] text-gold">
-              My Studio Pulse &middot; Now on the App Store
+              The Pulse app &middot; Now on the App Store
             </p>
 
             {/* chrome-display is the site's Anton setting. Its caps are nearly a
@@ -128,10 +130,10 @@ export default function IosPage() {
             </h1>
 
             <p className="max-w-[46ch] text-base leading-relaxed text-steel sm:text-lg">
-              My Studio Pulse is the free iPhone app for recording studios that run on Pulse.
+              The Pulse app is the free iPhone companion for recording studios that run on Pulse OS.
               Your team clocks in from their phones, tracks the schedule and preps the room from
               wherever they are. You see who is in, what each client owes and the money as it moves,
-              on the same accounts you use on the web.
+              on the same Pulse OS accounts you use on the web.
             </p>
 
             <DownloadBlock />
@@ -198,19 +200,19 @@ export default function IosPage() {
             <p className="text-sm leading-relaxed text-steel">
               The app signs you in to your studio&rsquo;s workspace, so there has to be one. An
               owner or manager invites you from the web app, and the invitation links your login to
-              your seat on the team. If your studio already runs Pulse, ask whoever set it up for
-              an invite, then come back and download the app.
+              your seat on the team. If your studio already runs Pulse OS, ask whoever set it up for
+              an invite, then come back and download the Pulse app.
             </p>
             <p className="text-sm leading-relaxed text-steel">
-              Not on Pulse yet?{" "}
-              <Link href="/" className="text-gold underline-offset-4 hover:underline">
-                See what Pulse does
+              Not on Pulse OS yet?{" "}
+              <Link href="/pricing" className="text-gold underline-offset-4 hover:underline">
+                Start a 14-day trial
               </Link>
               , or{" "}
               <Link href="/support" className="text-gold underline-offset-4 hover:underline">
                 talk to us
-              </Link>{" "}
-              and we will get your studio set up.
+              </Link>
+              .
             </p>
           </div>
 
@@ -230,7 +232,7 @@ export default function IosPage() {
       <footer className="border-t border-hairline">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-5 py-10 sm:flex-row sm:items-center sm:justify-between">
           <p className="font-meta text-[0.625rem] uppercase tracking-[0.14em] text-slate">
-            My Studio Pulse &middot; iPhone &middot; Free
+            The Pulse app &middot; iPhone &middot; Free
           </p>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate">
             <a

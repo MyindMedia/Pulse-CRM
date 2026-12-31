@@ -12,6 +12,7 @@ import {
   mobileApplicationJsonLd,
   softwareApplicationJsonLd,
 } from "@/components/marketing/structured-data";
+import { fromPriceLabel } from "@/components/marketing/pricing-tiers";
 import { PricingPlans } from "./plans";
 import { CompareGroups } from "./compare";
 import {
@@ -38,9 +39,9 @@ const PRICE_LINE = TIERS.map(
   (t) => `${PRICING[t].name} ${formatUsd(PRICING[t].monthlyCents)}/mo`,
 ).join(", ");
 
-const TITLE = "Pricing: Core, Growth and Max | Pulse OS for recording studios";
-const DESCRIPTION = `Pulse OS plans for recording and music studios. ${PRICE_LINE}. Month to month, no per-seat fees, no booking commission.`;
-const SHARE_TITLE = "Pulse OS pricing. Core, Growth and Max.";
+const TITLE = "Pricing: Core, Growth and Max | Pulse OS and the Pulse app";
+const DESCRIPTION = `Pulse OS plans for recording and music studios, including the Pulse app. 14-day trial, card required. Founding offer: ${fromPriceLabel()}. Regular prices: ${PRICE_LINE}. Month to month, no per-seat fees, no booking commission.`;
+const SHARE_TITLE = "Pulse OS and the Pulse app. Core, Growth and Max.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -51,7 +52,7 @@ export const metadata: Metadata = {
   // this override still carries the social card.
   openGraph: {
     type: "website",
-    siteName: "Pulse",
+    siteName: "Pulse OS",
     url: "/pricing",
     title: SHARE_TITLE,
     description: DESCRIPTION,

@@ -54,7 +54,7 @@ export function Features() {
       <GhostWord word="FEATURES" className="text-bone/[0.05]" />
       <div className="relative z-10 mx-auto max-w-6xl">
         <Reveal className="mx-auto max-w-2xl text-center">
-          <p className="chrome-meta text-slate">Recording studio management software</p>
+          <p className="chrome-meta text-slate">Pulse OS and the Pulse app</p>
           <h2 className="chrome-display chrome-fill-dark mt-4 text-4xl sm:text-5xl">
             Run the <span className="not-italic text-gold-deep">whole</span> studio from one place
           </h2>

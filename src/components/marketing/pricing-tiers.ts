@@ -2,17 +2,18 @@ import {
   PLAN_LIMITS,
   SELLABLE_TIERS,
   EARLY_ADOPTER_MONTHS,
+  EARLY_ADOPTER_DISCOUNT_PCT,
   earlyAdopterApplies,
   earlyAdopterPriceCents,
   type TierKey,
 } from "@convex/lib/plans";
-import { formatUsd } from "@convex/lib/pricing";
+import { PRICING, formatUsd, PLATFORM_TRIAL_DAYS } from "@convex/lib/pricing";
 
 /* ============================================================
    The public price tiles, DERIVED from convex/lib/pricing.ts (through
    PLAN_LIMITS in convex/lib/plans.ts).
 
-   Name, price, tagline, checkout tier and the launch offer all come from
+   Name, price, tagline, checkout tier and the founding offer all come from
    the pricing config, and pricing-tiers.test.ts asserts it. The only thing
    written by hand here is the sales copy.
    ============================================================ */
@@ -57,17 +58,19 @@ export type MarketingTier = {
   tier: TierKey;
   name: string;
   tagline: string;
-  /** Headline price - the intro price while the launch offer is open. */
+  /** Headline price - the intro price while the founding offer is open. */
   price: string;
   cadence: string;
   /** "then $149/mo from month 4" - present only on an intro price, because
    *  quoting the offer without the step-up is how people feel tricked. */
   stepUp: string | null;
-  /** Badge copy for the launch offer, or null when it is closed. */
+  /** Badge copy for the founding offer, or null when it is closed. */
   introBadge: string | null;
   features: string[];
   featured: boolean;
   cta: string;
+  /** From PRICING. False on every tier today: multi-studio is not sold. */
+  unlimitedStudios: boolean;
 };
 
 /** The public price book as the landing page renders it, cheapest first. */
@@ -83,15 +86,20 @@ export function marketingTiers(): MarketingTier[] {
       price: intro ? money(introCents) : money(limits.priceCents),
       cadence: "/mo",
       stepUp: intro
-        ? `then ${money(limits.priceCents)}/mo from month ${EARLY_ADOPTER_MONTHS + 1}`
+        ? `then ${money(limits.priceCents)}/mo after the ${EARLY_ADOPTER_MONTHS} discounted months`
         : null,
-      introBadge: intro ? `First ${EARLY_ADOPTER_MONTHS} months half price` : null,
+      introBadge: intro ? `Founding offer: ${OFFER_PHRASE}` : null,
       features: HIGHLIGHTS[tier],
       featured: tier === FEATURED,
       cta: "Subscribe",
+      unlimitedStudios: PRICING[tier].unlimitedStudios,
     };
   });
 }
+
+/** The stacked founding offer in one sentence: "14-day free trial, then 50%
+ *  off your first 3 months" (owner decision, 2026-12-16). */
+export const OFFER_PHRASE = `${PLATFORM_TRIAL_DAYS}-day free trial, then ${EARLY_ADOPTER_DISCOUNT_PCT}% off your first ${EARLY_ADOPTER_MONTHS} months`;
 
 /** "From $74.50/mo for 3 months, then $149" - the entry price for metadata
  *  and share cards, so the number a search result promises is the number the
@@ -100,7 +108,7 @@ export function fromPriceLabel(): string {
   const entry = SELLABLE_TIERS[0];
   const full = PLAN_LIMITS[entry].priceCents;
   if (earlyAdopterApplies(entry, "month")) {
-    return `From ${money(earlyAdopterPriceCents(entry))}/mo for ${EARLY_ADOPTER_MONTHS} months, then ${money(full)}`;
+    return OFFER_PHRASE;
   }
   return `From ${money(full)}/mo`;
 }

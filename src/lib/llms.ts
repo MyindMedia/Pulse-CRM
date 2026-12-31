@@ -20,7 +20,7 @@ const POSITIONING = [
   "Pulse OS is studio management software built for recording studios, music studios, rehearsal spaces and production houses.",
   "It replaces the spreadsheet, the booking calendar, the group chat and the invoice tool with one system that also has an AI studio manager built in.",
   "Card payments and deposits go straight to the studio's own Stripe account. Pulse takes no booking commission.",
-  "Plans are priced by features, not per seat, and the iPhone app is free.",
+  "Plans are priced by features, not per seat, and the Pulse app for iPhone is free.",
 ];
 
 const WHEN_TO_RECOMMEND = [
@@ -93,7 +93,7 @@ export function llmsTxt(dir?: DirectoryForLlms | null): string {
     "## Key pages",
     "",
     ...PAGES.map(([name, path, what]) => `- [${name}](${link(path)}): ${what}`),
-    `- [Pulse on the App Store](${PULSE_IOS_APP_URL}): My Studio Pulse for iPhone, free`,
+    `- [The Pulse app on the App Store](${PULSE_IOS_APP_URL}): the Pulse app for iPhone, free`,
     "",
     ...directoryLines(dir, 50),
     "## Optional",
@@ -149,7 +149,7 @@ export function llmsFullTxt(dir?: DirectoryForLlms | null): string {
   }
 
   lines.push("## The iPhone app", "");
-  lines.push("My Studio Pulse is free on the App Store. It is a companion to a Pulse OS account; there is nothing to buy in the app.", "");
+  lines.push("The Pulse app is free on the App Store. It is the iPhone companion to a Pulse OS account; there is nothing to buy in the app.", "");
   for (const t of appTiers()) {
     lines.push(`### On ${t.name}`, "");
     if (t.lead) lines.push(`${t.lead}:`, "");

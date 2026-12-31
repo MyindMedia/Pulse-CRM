@@ -8,7 +8,7 @@ import { fromPriceLabel } from "@/components/marketing/pricing-tiers";
 // Pulse logo lockup and the MacBook render with the dashboard on its screen -
 // in the site's display face (Anton) and metadata voice (IBM Plex Mono).
 // Generated at build time by next/og.
-export const alt = "Pulse - the operating system for recording studios";
+export const alt = "Pulse OS and the Pulse app. The studio operating system.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 

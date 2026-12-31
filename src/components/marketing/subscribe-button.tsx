@@ -97,9 +97,9 @@ export function SubscribeButton({
         <DialogContent size="sm">
           <form onSubmit={go}>
             <DialogHeader>
-              <DialogTitle>Start your free trial</DialogTitle>
+              <DialogTitle>Start your 14-day trial</DialogTitle>
               <DialogDescription>
-                Card required at the next step. Cancel within the trial and you pay nothing.
+                Card required at the next step. This is the founding offer on monthly plans: intro price for 3 months after the trial, then the regular monthly price. Cancel within the trial and you pay nothing.
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="space-y-4">
