@@ -1,8 +1,10 @@
-import { query } from "./_generated/server";
+
+import { query } from "./functions";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { resolveViewer } from "./lib/access";
 import { DEMO_ORG } from "./lib/tenant";
+import { scrubWalkInSessions } from "./lib/visitorContacts";
 
 /* ============================================================
    Today - the operator command center. One query that answers
@@ -53,9 +55,11 @@ export const today = query({
       )
       .collect();
 
-    const todaysRaw = windowSessions
+    // A walk-in's email or phone typed into a title leaves for a caller
+    // without visitors.read (#221).
+    const todaysRaw = await scrubWalkInSessions(ctx, windowSessions
       .filter((s) => s.startTime >= dayStart && s.startTime < dayEnd)
-      .sort((a, b) => a.startTime - b.startTime);
+      .sort((a, b) => a.startTime - b.startTime));
 
     // Hydrate names once for today's sessions.
     const sessions = await Promise.all(

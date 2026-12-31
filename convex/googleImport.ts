@@ -1,6 +1,6 @@
-import { query, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { type QueryCtx, type MutationCtx } from "./_generated/server";
 import { stampContact } from "./lib/agentAutoSend";
-import { mutation, internalMutation } from "./functions";
+import { internalMutation, mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrgWithCapability } from "./lib/tenant";

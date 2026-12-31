@@ -1,4 +1,5 @@
-import { query } from "./_generated/server";
+
+import { query } from "./functions";
 import { resolveViewer } from "./lib/access";
 
 /* ============================================================

@@ -3,9 +3,10 @@
    prep packets, reminders, briefings, rate-cut promos).
    ============================================================ */
 import { v } from "convex/values";
-import { query } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+
+import { internalMutation, mutation, query } from "./functions";
 import { currentOrg } from "./lib/tenant";
+import { hideWalkInDrafts } from "./lib/visitorContacts";
 
 /** Newest-first list, optionally filtered by kind. Used by the dashboard
  * "Pulse Agent" feed. Dismissed artifacts are hidden by default; pass
@@ -27,7 +28,7 @@ export const list = query({
     if (!includeDismissed) {
       filtered = filtered.filter((r) => r.status !== "dismissed");
     }
-    return filtered.sort((a, b) => b.generatedAt - a.generatedAt).slice(0, limit ?? 20);
+    return hideWalkInDrafts(ctx, orgId, filtered.sort((a, b) => b.generatedAt - a.generatedAt).slice(0, limit ?? 20));
   },
 });
 
@@ -43,7 +44,7 @@ export const forSession = query({
     const filtered = rows.filter(
       (r) => r.orgId === orgId && (!kind || r.kind === kind),
     );
-    return filtered.sort((a, b) => b.generatedAt - a.generatedAt);
+    return hideWalkInDrafts(ctx, orgId, filtered.sort((a, b) => b.generatedAt - a.generatedAt));
   },
 });
 
@@ -54,7 +55,7 @@ export const get = query({
     const orgId = await currentOrg(ctx);
     const a = await ctx.db.get(id);
     if (!a || a.orgId !== orgId) return null;
-    return a;
+    return (await hideWalkInDrafts(ctx, orgId, [a]))[0];
   },
 });
 

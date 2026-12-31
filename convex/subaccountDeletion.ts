@@ -1,7 +1,7 @@
 import { deleteFile } from "./lib/media";
 import { internal } from "./_generated/api";
-import { query, internalQuery } from "./_generated/server";
-import { mutation } from "./functions";
+import { internalQuery } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { requireCapability } from "./lib/access";
@@ -147,7 +147,6 @@ export const impact = query({
     };
   },
 });
-
 
 /* Ops read: what is actually inside one workspace, table by table, and how
    much of it the demo filler put there.

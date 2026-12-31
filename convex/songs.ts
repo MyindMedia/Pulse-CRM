@@ -1,10 +1,19 @@
 import { fileRefV } from "./lib/fileRef";
 import { claimFile, fileUrl, retireFile } from "./lib/media";
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { redactMoney, redactEach } from "./lib/money";
+import {
+  callerCapabilities,
+  callerHidesWalkInContacts,
+  stripArtistContacts,
+  stripBookedContact,
+  scrubWalkInSessions,
+  scrubWalkInSongs,
+  walkInContactsHidden,
+} from "./lib/visitorContacts";
 import { isReleasable } from "./lib/guardrails";
 
 const stageV = v.union(
@@ -72,9 +81,10 @@ export const list = query({
     const artists = new Map(
       (await Promise.all(artistIds.map((id) => ctx.db.get(id)))).filter(Boolean).map((a) => [a!._id, a!]),
     );
+    const shown = await scrubWalkInSongs(ctx, rows);
     return (
       await Promise.all(
-        rows.map(async (r) => ({
+        shown.map(async (r) => ({
           ...r,
           artistName: artists.get(r.artistId)?.name ?? "Unknown",
           coverUrl: r.coverArtId ? await fileUrl(ctx, r.coverArtId) : null,
@@ -114,14 +124,36 @@ export const get = query({
       ctx.db.query("syncOpportunities").withIndex("by_song", (q) => q.eq("songId", id)).collect(),
     ]);
 
+    // A walk-in's name stays on the song; their email and phone, and the
+    // contact a booking was made with, do not (#221 M2).
+    const caps = await callerCapabilities(ctx);
+    const hideArtist = walkInContactsHidden(artist, caps);
+    const walkInIds = hideArtist
+      ? new Set<string>()
+      : new Set(
+          (
+            await Promise.all([...new Set(sessions.map((s) => s.artistId))].map((id) => ctx.db.get(id)))
+          )
+            .filter((a) => walkInContactsHidden(a, caps))
+            .map((a) => a!._id as string),
+        );
+    const shownSessions = await scrubWalkInSessions(
+      ctx,
+      sessions
+        .sort((a, b) => a.startTime - b.startTime)
+        .map((s) => (hideArtist || walkInIds.has(s.artistId) ? stripBookedContact(s) : s)),
+    );
+    const [shownSong] = await scrubWalkInSongs(ctx, [song]);
+
     // Client money (invoices.read): the artist's lifetime value, each
     // session's rate/deposit/paid, and a sync fee. Drop, never zero.
     const sight = await currentMoneySight(ctx);
+    const shownArtist = hideArtist && artist ? stripArtistContacts(artist) : artist;
     return {
-      ...song,
-      artist: artist ? redactMoney("artists", artist, sight) : artist,
+      ...shownSong,
+      artist: shownArtist ? redactMoney("artists", shownArtist, sight) : shownArtist,
       coverUrl: song.coverArtId ? await fileUrl(ctx, song.coverArtId) : null,
-      sessions: redactEach("sessions", sessions.sort((a, b) => a.startTime - b.startTime), sight),
+      sessions: redactEach("sessions", shownSessions, sight),
       deliverables: deliverables.sort((a, b) => b.version - a.version),
       openComments: comments.filter((c) => !c.resolved).length,
       split,
@@ -286,7 +318,8 @@ export const picker = query({
     const orgId = await currentOrg(ctx);
     let rows = await ctx.db.query("songs").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     if (artistId) rows = rows.filter((r) => r.artistId === artistId);
-    return rows.map((r) => ({ _id: r._id, title: r.title, stage: r.stage }));
+    const shown = await scrubWalkInSongs(ctx, rows);
+    return shown.map((r) => ({ _id: r._id, title: r.title, stage: r.stage }));
   },
 });
 
@@ -402,7 +435,13 @@ export const update = mutation({
       const dupe = (
         await ctx.db.query("songs").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()
       ).find((s) => s._id !== id && s.isrc === patch.isrc);
-      if (dupe) throw new Error(`ISRC ${patch.isrc} is already assigned to "${dupe.title}"`);
+      if (dupe) {
+        throw new Error(
+          (await callerHidesWalkInContacts(ctx))
+            ? `ISRC ${patch.isrc} is already assigned to another song`
+            : `ISRC ${patch.isrc} is already assigned to "${dupe.title}"`,
+        );
+      }
     }
     // Drop keys the caller did not send (undefined). A passed `null` is an
     // explicit clear -> map to `undefined` so db.patch removes the field.

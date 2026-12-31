@@ -1169,6 +1169,9 @@ export default defineSchema({
   })
     .index("by_org", ["orgId"])
     .index("by_org_status", ["orgId", "status"])
+    // Walk-in visitors (source "visitor_qr"), read once per request to scrub
+    // their contacts for callers without visitors.read (#221).
+    .index("by_org_source", ["orgId", "source"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["orgId"] }),
 
   // ── Visitors - the front-desk guest log. Each row is one visit (check-in,

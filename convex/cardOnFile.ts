@@ -1,5 +1,5 @@
-import { action, internalAction, internalQuery } from "./_generated/server";
-import { internalMutation } from "./functions";
+import { internalAction, internalQuery } from "./_generated/server";
+import { action, internalMutation } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { stripeClient } from "./lib/stripe";

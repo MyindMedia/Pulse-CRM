@@ -1,11 +1,21 @@
-import { query, internalQuery, internalAction, action } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalQuery, internalAction } from "./_generated/server";
+import { action, internalMutation, mutation, query } from "./functions";
 import type { QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrg, currentActor } from "./lib/tenant";
 import { requireCapability } from "./lib/access";
+import {
+  callerCapabilities,
+  canSeeWalkInContacts,
+  scrubWalkInText,
+  walkInArtistsOf,
+  walkInContactsHidden,
+  walkInForRecipient,
+  scrubWalkInsForCaller,
+  scrubStringsDeep,
+} from "./lib/visitorContacts";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
 import { autoSendDecision, AUTO_REMINDER_KINDS } from "./lib/agentAutoSend";
@@ -172,7 +182,9 @@ export const listRuns = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(limit ?? 20);
-    return rows;
+    // Assistant transcripts can quote a client's email or phone (#221 M2).
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return rows.map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -183,7 +195,11 @@ export const getRun = query({
     const run = await ctx.db.get(id);
     if (!run || run.orgId !== orgId) return null;
     const messages = await ctx.db.query("agentMessages").withIndex("by_run", (q) => q.eq("runId", id)).collect();
-    return { run, messages: messages.sort((a, b) => a._creationTime - b._creationTime) };
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return {
+      run: scrubStringsDeep(run, scrub),
+      messages: messages.sort((a, b) => a._creationTime - b._creationTime).map((m) => scrubStringsDeep(m, scrub)),
+    };
   },
 });
 
@@ -191,11 +207,13 @@ export const listInsights = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentInsights")
       .withIndex("by_org_status", (q) => q.eq("orgId", orgId).eq("status", "active"))
       .order("desc")
       .take(20);
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return rows.map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -203,11 +221,13 @@ export const listApprovals = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentApprovals")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(40);
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return rows.map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -915,13 +935,26 @@ export const mergedDraftEmail = query({
     const c = await resolveDraftSend(ctx, orgId, a);
     if (!c) return null;
     const values = { firstName: c.firstName, roomName: c.roomName };
-    const body = applyMergeTokens(c.body, values);
-    const subject = applyMergeTokens(c.subject, values);
+    let body = applyMergeTokens(c.body, values);
+    let subject = applyMergeTokens(c.subject, values);
+    let to = c.to;
+    // A walk-in's address is not shown to a caller without visitors.read,
+    // and neither is an email or phone quoted in the draft (#221 M2).
+    const caps = await callerCapabilities(ctx);
+    if (!canSeeWalkInContacts(caps)) {
+      const walkIns = await walkInArtistsOf(ctx, orgId);
+      const artist = c.artistId ? await ctx.db.get(c.artistId) : null;
+      if (walkInContactsHidden(artist, caps) || walkInForRecipient(walkIns, to) !== null) to = null;
+      for (const w of walkIns) {
+        body = scrubWalkInText(body, w);
+        subject = scrubWalkInText(subject, w);
+      }
+    }
     return {
-      to: c.to,
+      to,
       subject,
       body,
-      canSend: Boolean(c.artistId && c.to) && !hasUnmergedTokens(body) && !hasUnmergedTokens(subject),
+      canSend: Boolean(c.artistId && to) && !hasUnmergedTokens(body) && !hasUnmergedTokens(subject),
     };
   },
 });
@@ -1114,7 +1147,6 @@ type Parsed = {
   findings?: { title?: string; severity?: string; explanation?: string }[];
   recommendedActions?: ParsedAction[];
 };
-
 
 /** Whole-dollar money for human-facing copy. Never cents. */
 function usd(cents?: number): string {

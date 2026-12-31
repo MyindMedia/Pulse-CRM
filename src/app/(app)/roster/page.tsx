@@ -32,7 +32,8 @@ type ArtistRow = {
   type: string;
   status: string;
   sessionCount: number;
-  lifetimeValueCents: number;
+  // Absent when the caller may not see client money (redacted server-side).
+  lifetimeValueCents?: number;
 };
 
 /** Top-level lenses over the one contacts table. Artists = creative talent you
@@ -41,7 +42,7 @@ type ArtistRow = {
 const SEGMENTS: { key: string; label: string; match: (a: ArtistRow) => boolean }[] = [
   { key: "all", label: "All", match: () => true },
   { key: "artists", label: "Artists", match: (a) => ["artist", "band", "songwriter", "producer"].includes(a.type) },
-  { key: "clients", label: "Clients", match: (a) => a.sessionCount > 0 || a.lifetimeValueCents > 0 },
+  { key: "clients", label: "Clients", match: (a) => a.sessionCount > 0 || (a.lifetimeValueCents ?? 0) > 0 },
   { key: "leads", label: "Leads", match: (a) => a.status === "lead" },
 ];
 

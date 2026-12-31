@@ -87,6 +87,25 @@ describe("visitors - public QR check-in", () => {
     expect(artists[0].lastContactAt).toBeGreaterThan(0);
   });
 
+  it("register does not stamp visitor_qr onto an existing client with no source", async () => {
+    const existingId = await t.run(async (ctx) =>
+      ctx.db.insert("artists", {
+        orgId: ORG, name: "Marco Manualadd", type: "artist", email: "marco@studio.com",
+        phone: "555-3000", genres: [], tags: [], status: "active", lifetimeValueCents: 0,
+        sessionCount: 0, reliability: "solid",
+      }),
+    );
+
+    await t.mutation(api.visitors.register, {
+      slug: SLUG, termsAccepted: true, name: "Marco Manualadd", email: "marco@studio.com",
+    });
+
+    const artist = await t.run(async (ctx) => ctx.db.get(existingId));
+    expect(artist!.source).toBeUndefined();
+    expect(artist!.tags).toContain("Visitor");
+    expect(artist!._id).toEqual(existingId);
+  });
+
   it("register rejects an unknown slug", async () => {
     await expect(
       t.mutation(api.visitors.register, { slug: "nope", termsAccepted: true, name: "X", email: "x@y.co" }),

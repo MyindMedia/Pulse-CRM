@@ -10,14 +10,20 @@ import {
   memberIsFree,
 } from "./lib/roomBusy";
 import { announceRequest } from "./bookingRequests";
-import { query, action, internalQuery, QueryCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { internalQuery, QueryCtx } from "./_generated/server";
+import { action, mutation, query } from "./functions";
 import { recordBooked } from "./bookingFunnel";
 import { fireRules } from "./agentRules";
 import { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { currentOrg } from "./lib/tenant";
+import {
+  callerCapabilitiesOrNull,
+  scrubWalkInFields,
+  SESSION_TEXT_FIELDS,
+  walkInContactsHidden,
+} from "./lib/visitorContacts";
 import { notify, notifyTeam } from "./lib/notify";
 import { normalizePhone } from "./lib/phone";
 import { money } from "./lib/money";
@@ -643,9 +649,19 @@ export const addOnOptions = query({
 /** Session + payment state - drives the checkout / confirmation page. */
 export const booking = query({
   args: { sessionId: v.id("sessions") },
-  handler: async (ctx, { sessionId }) => {
-    const session = await ctx.db.get(sessionId);
-    if (!session) return null;
+  handler: async (ctx, rawArgs) => {
+    const found = await ctx.db.get(rawArgs.sessionId);
+    if (!found) return null;
+    // A signed-in studio member without visitors.read (an intern) does not get
+    // a walk-in's email here. A visitor on the public checkout page has no
+    // studio identity and sees the page as before (#221 M2).
+    const caps = await callerCapabilitiesOrNull(ctx);
+    const hideWalkIn = caps !== null && walkInContactsHidden(await ctx.db.get(found.artistId), caps);
+    const walkIn = hideWalkIn ? await ctx.db.get(found.artistId) : null;
+    const session = hideWalkIn
+      ? scrubWalkInFields(found, walkIn, SESSION_TEXT_FIELDS, true)
+      : found;
+    const sessionId = session._id;
     const [room, artist, payments, org, engineer] = await Promise.all([
       session.roomId ? ctx.db.get(session.roomId) : null,
       ctx.db.get(session.artistId),
@@ -663,7 +679,7 @@ export const booking = query({
     const people = {
       roomName: room?.name ?? "Studio",
       clientName: artist?.name ?? "Guest",
-      clientEmail: artist?.email ?? null,
+      clientEmail: hideWalkIn ? null : (artist?.email ?? null),
       engineerName: engineer?.name ?? null,
       // Booking request state for the confirmation page ("Request sent").
       requestStatus: session.requestStatus ?? null,

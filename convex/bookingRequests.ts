@@ -19,8 +19,8 @@
    and engineers, assistants, interns and accountants do not.
    ============================================================ */
 import { v } from "convex/values";
-import { query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrgWithCapability, currentMoneySight } from "./lib/tenant";

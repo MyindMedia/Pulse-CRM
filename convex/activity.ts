@@ -1,4 +1,5 @@
-import { query } from "./_generated/server";
+
+import { query } from "./functions";
 import { v } from "convex/values";
 import { currentOrg, currentMoneySight } from "./lib/tenant";
 import { redactActivity } from "./lib/money";

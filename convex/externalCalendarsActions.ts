@@ -4,8 +4,9 @@
    Split out from externalCalendars.ts because node-ical needs
    Node's native deps and Convex's default V8 runtime can't run it.
    ============================================================ */
+import { action } from "./functions";
 import { v } from "convex/values";
-import { action, internalAction, type ActionCtx } from "./_generated/server";
+import { internalAction, type ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 // eslint-disable-next-line @typescript-eslint/no-require-imports

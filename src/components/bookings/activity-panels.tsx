@@ -128,7 +128,7 @@ export function MessagesPanel() {
                   {msg.body}
                 </p>
                 <p className="mt-1 font-meta text-[0.5625rem] uppercase tracking-wide text-steel/70">
-                  {msg.recipient} · {relativeTime(msg._creationTime)}
+                  {msg.recipient ? `${msg.recipient} · ` : ""}{relativeTime(msg._creationTime)}
                 </p>
                 {notificationNotSentNote(msg) && (
                   <p className="mt-1 text-[0.625rem] font-medium text-gold">{notificationNotSentNote(msg)}</p>

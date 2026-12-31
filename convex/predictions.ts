@@ -1,8 +1,10 @@
-import { query, internalQuery } from "./_generated/server";
+import { query } from "./functions";
+import { internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
+import { scrubWalkInSession, scrubWalkInSessions } from "./lib/visitorContacts";
 import { requireCapability } from "./lib/access";
 
 /* ============================================================
@@ -150,7 +152,8 @@ export const sessionRisk = query({
     await requireCapability(ctx, "sessions.read", { orgId });
     const session = await ctx.db.get(sessionId);
     if (!session || session.orgId !== orgId) return null;
-    return scoreSession(ctx, session);
+    // A walk-in's email or phone in the title leaves for a caller without visitors.read.
+    return scoreSession(ctx, await scrubWalkInSession(ctx, session));
   },
 });
 
@@ -168,7 +171,8 @@ export const upcomingRisks = query({
     const upcoming = sessions.filter(
       (s) => s.startTime > now && (s.status === "tentative" || s.status === "confirmed"),
     );
-    const scored = await Promise.all(upcoming.map((s) => scoreSession(ctx, s)));
+    const shown = await scrubWalkInSessions(ctx, upcoming, ["title"]);
+    const scored = await Promise.all(shown.map((s) => scoreSession(ctx, s)));
     return scored.sort((a, b) => b.score - a.score).slice(0, limit ?? 20);
   },
 });

@@ -1,6 +1,6 @@
-import { internalQuery, query } from "./_generated/server";
+import { internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { mutation, query } from "./functions";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { currentOrg, assertOrg, currentOrgWithCapability, currentActor } from "./lib/tenant";

@@ -1,5 +1,5 @@
-import { query, internalQuery } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalQuery } from "./_generated/server";
+import { internalMutation, mutation, query } from "./functions";
 import { v } from "convex/values";
 import { currentOrg } from "./lib/tenant";
 

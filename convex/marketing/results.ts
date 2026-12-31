@@ -1,5 +1,5 @@
-import { query, internalAction, internalQuery } from "../_generated/server";
-import { internalMutation } from "../functions";
+import { internalAction, internalQuery } from "../_generated/server";
+import { internalMutation, query } from "../functions";
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { currentOrgWithCapability } from "../lib/tenant";

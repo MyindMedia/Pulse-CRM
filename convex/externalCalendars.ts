@@ -10,8 +10,8 @@
    because node-ical needs the Node.js runtime.
    ============================================================ */
 import { v } from "convex/values";
-import { query, internalQuery } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalQuery } from "./_generated/server";
+import { internalMutation, mutation, query } from "./functions";
 import { currentOrg } from "./lib/tenant";
 import { orgTz } from "./lib/tz";
 import type { Doc } from "./_generated/dataModel";

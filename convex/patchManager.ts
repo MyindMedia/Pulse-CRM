@@ -1,7 +1,7 @@
 import { fileRefV } from "./lib/fileRef";
 import { claimFile, fileUrl, retireFile, type FileRef } from "./lib/media";
-import { query } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+
+import { internalMutation, mutation, query } from "./functions";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -2027,7 +2027,6 @@ export const removeNote = mutation({
     return { text: note.text, color: note.color, position: note.position, size: note.size };
   },
 });
-
 
 /* ── Sections ───────────────────────────────────────────────────
    A coloured rectangle under the gear. The canvas equivalent of
