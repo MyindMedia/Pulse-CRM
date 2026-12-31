@@ -5,7 +5,9 @@ import {
   SITE_KEYWORDS,
   jsonLdHtml,
   mobileApplicationJsonLd,
+  organizationJsonLd,
   softwareApplicationJsonLd,
+  webSiteJsonLd,
 } from "@/components/marketing/structured-data";
 
 /* The root URL is the public Pulse marketing site, shown to everyone (signed in
@@ -13,10 +15,11 @@ import {
    than an auto-redirect. `/` is a public route in middleware, so nothing here
    is auth-gated.
 
-   Title, description and the social card come from the root layout; this
-   adds the keywords and the structured data (offers read from the pricing
-   config). */
+   Description and the social card come from the root layout; this sets the
+   title (product name first), the keywords and the structured data (offers
+   read from the pricing config). */
 export const metadata: Metadata = {
+  title: { absolute: "Pulse OS: Recording Studio Management Software" },
   keywords: SITE_KEYWORDS,
 };
 
@@ -36,6 +39,14 @@ export default function Home() {
         imageSrcSet={deskSrcSet("avif")}
         imageSizes={DESK_SIZES}
         fetchPriority="high"
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(organizationJsonLd()) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(webSiteJsonLd()) }}
       />
       <script
         type="application/ld+json"
