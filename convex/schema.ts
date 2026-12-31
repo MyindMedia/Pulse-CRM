@@ -414,6 +414,9 @@ export default defineSchema({
           pct: v.number(),
           label: v.optional(v.string()),
           active: v.boolean(),
+          // The owner chose to keep accepting a code the old weekly sweep
+          // made (checkout refuses those otherwise; H210-04).
+          ownerKept: v.optional(v.boolean()),
         }),
       ),
     ),
@@ -421,6 +424,13 @@ export default defineSchema({
     // an underused window. When unset the recommender uses its rule-based
     // default (15% / 20%).
     defaultRateCutPct: v.optional(v.number()),
+    // "Suggest quiet-hour deals": the weekly sweep drafts promos for
+    // underused windows only when this is on. Off when absent.
+    quietHourDeals: v.optional(v.boolean()),
+    // Plan gates (truth-plan-gates): a studio below Growth that was already
+    // using the AI receptionist or visitor check-in keeps it until this
+    // date. Absent means no notice date has been set yet (keeps working).
+    planGraceUntil: v.optional(v.number()),
     // Marketing: which GHL location this org publishes through. Absent means
     // the platform default (GHL_LOCATION_ID + GHL_API_KEY). tokenRef names an
     // env var; the token itself is never stored in the database.
@@ -830,9 +840,12 @@ export default defineSchema({
     outputTokens: v.optional(v.number()),
     error: v.optional(v.string()),
     completedAt: v.optional(v.number()),
+    // The saved question this run answered, so its answer can be shown with it.
+    automationId: v.optional(v.id("agentAutomations")),
   })
     .index("by_org", ["orgId"])
-    .index("by_org_status", ["orgId", "status"]),
+    .index("by_org_status", ["orgId", "status"])
+    .index("by_automation", ["automationId"]),
 
   agentMessages: defineTable({
     orgId: v.string(),
@@ -872,6 +885,9 @@ export default defineSchema({
     decidedBy: v.optional(v.string()),
     decidedAt: v.optional(v.number()),
     executedAt: v.optional(v.number()),
+    // Set by the one executeApproval call that claimed this row, so a
+    // second call never sends the same message again.
+    executingAt: v.optional(v.number()),
     result: v.optional(v.string()),
     createdAt: v.number(),
   })
@@ -1141,9 +1157,21 @@ export default defineSchema({
     // be forgotten). Identifying fields are anonymized; financial/operational
     // records are retained under the accounting legitimate-interest basis.
     erasedAt: v.optional(v.number()),
+    // When the current email and phone went on file (lib/agentAutoSend.ts).
+    // The assistant only sends alone to a contact on file before the
+    // conversation it read began. Missing or stale means "not proven".
+    contactOnFile: v.optional(v.object({
+      email: v.optional(v.string()),
+      emailAt: v.optional(v.number()),
+      phone: v.optional(v.string()),
+      phoneAt: v.optional(v.number()),
+    })),
   })
     .index("by_org", ["orgId"])
     .index("by_org_status", ["orgId", "status"])
+    // Walk-in visitors (source "visitor_qr"), read once per request to scrub
+    // their contacts for callers without visitors.read (#221).
+    .index("by_org_source", ["orgId", "source"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["orgId"] }),
 
   // ── Visitors - the front-desk guest log. Each row is one visit (check-in,
@@ -1608,6 +1636,10 @@ export default defineSchema({
     // auto-archived rows ("expired_hold" | "auto_completed" | "auto_no_show")
     // from staff-set statuses.
     autoResolved: v.optional(v.string()),
+    // The email and phone a public booking was made with (normalized). When
+    // the session completes, the client's matching contact goes on file for
+    // the assistant (lib/agentAutoSend.ts stampBookedContactOnCompletion).
+    bookedContact: v.optional(v.object({ email: v.optional(v.string()), phone: v.optional(v.string()) })),
     // Comped / discounted session cost tracking. `compType` marks the session;
     // `listValueCents` is what it would normally bill (so foregone revenue =
     // listValue - rateCents); `compReason` is why. Absent = a normal booking.
@@ -1632,7 +1664,11 @@ export default defineSchema({
     .index("by_org_status", ["orgId", "status"])
     .index("by_org_start", ["orgId", "startTime"])
     .index("by_song", ["songId"])
-    .index("by_artist", ["artistId"]),
+    .index("by_artist", ["artistId"])
+    // Cmd-K follows a client to their soonest upcoming (then recent past) bookings.
+    .index("by_artist_start", ["artistId", "startTime"])
+    // The command palette (search.commandPalette) looks a booking up by title.
+    .searchIndex("search_title", { searchField: "title", filterFields: ["orgId"] }),
 
   // Staff-only notes on one booking, newest first in the session modal. Never
   // sent to the client and never on a public page. The author is the signed-in
@@ -1694,7 +1730,8 @@ export default defineSchema({
     body: v.string(),
     kind: v.string(), // booking.confirmed, balance.reminder, hold.released...
     sessionId: v.optional(v.id("sessions")),
-    status: v.union(v.literal("simulated"), v.literal("sent"), v.literal("failed")),
+    // "skipped": a text to a number that replied STOP; never handed to the provider.
+    status: v.union(v.literal("simulated"), v.literal("sent"), v.literal("failed"), v.literal("skipped")),
   })
     .index("by_org", ["orgId"])
     .index("by_session", ["sessionId"]),
@@ -1830,7 +1867,16 @@ export default defineSchema({
   splitSheets: defineTable({
     orgId: v.string(),
     songId: v.id("songs"),
-    status: v.union(v.literal("draft"), v.literal("sent"), v.literal("fully_executed")),
+    // fully_executed: every contributor signed by link. marked_by_studio: the
+    // owner recorded signatures collected outside Pulse (paper), with a note;
+    // royalties and the release gate treat it as executed, screens never show
+    // it as signed by the people (convex/lib/splitSigning.ts).
+    status: v.union(
+      v.literal("draft"),
+      v.literal("sent"),
+      v.literal("fully_executed"),
+      v.literal("marked_by_studio"),
+    ),
     contributors: v.array(
       v.object({
         name: v.string(),
@@ -1854,9 +1900,38 @@ export default defineSchema({
       }),
     ),
     updatedAt: v.number(),
+    // Set by splitSheets.markSignedOutsidePulse (owner only).
+    markedAt: v.optional(v.number()),
+    markedBy: v.optional(v.string()),
+    markedByUserId: v.optional(v.string()),
+    markedNote: v.optional(v.string()),
   })
     .index("by_org", ["orgId"])
     .index("by_song", ["songId"]),
+
+  // Signatures that stopped covering a split sheet because its terms changed
+  // after they were given. Kept whole so a re-save never erases who signed,
+  // when and how (splitSheets.upsert).
+  splitSignatureHistory: defineTable({
+    orgId: v.string(),
+    splitSheetId: v.id("splitSheets"),
+    songId: v.id("songs"),
+    name: v.string(),
+    role: v.string(),
+    masterPct: v.number(),
+    publishingPct: v.number(),
+    email: v.optional(v.string()),
+    // false = a hand tick from before signatures were enforced (no record).
+    signedByPerson: v.boolean(),
+    signedAt: v.optional(v.number()),
+    signature: v.optional(v.string()),
+    signatureKind: v.optional(v.union(v.literal("typed"), v.literal("drawn"))),
+    signatureFont: v.optional(v.string()),
+    signedFromUa: v.optional(v.string()),
+    clearedAt: v.number(),
+    clearedBy: v.string(),
+    reason: v.string(),
+  }).index("by_sheet", ["splitSheetId"]),
 
   // ── Invoices ──
   // Registry of rows inserted by the agency demo-data filler, so flipping a
@@ -1905,7 +1980,11 @@ export default defineSchema({
     .index("by_org", ["orgId"])
     .index("by_org_status", ["orgId", "status"])
     .index("by_org_paidAt", ["orgId", "paidAt"])
-    .index("by_artist", ["artistId"]),
+    .index("by_artist", ["artistId"])
+    // Exact number lookup for the palette (INV-0042 from a bare "42").
+    .index("by_org_number", ["orgId", "number"])
+    // The command palette looks an invoice up by its number (INV-0042).
+    .searchIndex("search_number", { searchField: "number", filterFields: ["orgId"] }),
 
   // ── Reusable invoice fee templates - flat one-off charges (mix/master
   //    per song, annual maintenance, etc.) a studio can quick-add to an
@@ -1985,7 +2064,9 @@ export default defineSchema({
     note: v.optional(v.string()),
   })
     .index("by_org", ["orgId"])
-    .index("by_org_at", ["orgId", "at"]),
+    .index("by_org_at", ["orgId", "at"])
+    // One fee / reminder recovery per invoice (lib/recoveryOnPaid.ts).
+    .index("by_invoice", ["invoiceId"]),
 
   // ── Expenses - money OUT. The other half of the books: rent, utilities,
   //    subscriptions, gear, repairs, contractor/engineer payouts, marketing,
@@ -2526,7 +2607,9 @@ export default defineSchema({
     active: v.boolean(),
   })
     .index("by_org", ["orgId"])
-    .index("by_room", ["roomId"]),
+    .index("by_room", ["roomId"])
+    // The refresh cron takes the stalest active feeds first.
+    .index("by_active_sync", ["active", "lastSyncAt"]),
 
   // ── Imported external events. Block times so the studio doesn't get
   //    double-booked against an outside calendar. Idempotent on externalUid. ──
@@ -2748,6 +2831,8 @@ export default defineSchema({
         subject: v.string(),
         body: v.string(),
         notifyKind: v.string(),
+        // waitlist.offer only: the entry to mark "notified" once it is sent.
+        waitlistEntryId: v.optional(v.id("waitlistEntries")),
       }),
       v.object({
         kind: v.literal("session_status"),
@@ -3370,6 +3455,11 @@ export default defineSchema({
     redemptions: v.number(),
     source: v.union(v.literal("owner"), v.literal("rate_cut")),
     active: v.boolean(),
+    // A sweep suggestion created switched off, waiting for a person to
+    // approve it (its draft post, or Approve on the Promos screen).
+    awaitingApproval: v.optional(v.boolean()),
+    approvedBy: v.optional(v.string()),
+    approvedAt: v.optional(v.number()),
     createdBy: v.string(),
     createdAt: v.number(),
   })

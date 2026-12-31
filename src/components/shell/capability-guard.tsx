@@ -15,10 +15,12 @@ import { useCapabilities } from "@/lib/use-capabilities";
 export function CapabilityGuard({
   cap,
   title = "You don't have access to this",
+  description = "This area is limited to studio leadership. If you need access, ask an owner or manager to update your role.",
   children,
 }: {
   cap: string;
   title?: string;
+  description?: string;
   children: React.ReactNode;
 }) {
   const { can, loaded } = useCapabilities();
@@ -39,10 +41,7 @@ export function CapabilityGuard({
             <Lock className="size-5" />
           </span>
           <h1 className="font-grotesk text-lg font-semibold text-bone">{title}</h1>
-          <p className="text-sm text-steel">
-            This area is limited to studio leadership. If you need access, ask an owner or
-            manager to update your role.
-          </p>
+          <p className="text-sm text-steel">{description}</p>
         </div>
       </div>
     );

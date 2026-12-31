@@ -1,9 +1,19 @@
 import { fileRefV } from "./lib/fileRef";
 import { claimFile, fileUrl, retireFile } from "./lib/media";
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
-import { currentOrg, currentOrgWithCapability} from "./lib/tenant";
+import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { redactMoney, redactEach, redactInsights, redactArtifacts } from "./lib/money";
+import {
+  callerCapabilities,
+  callerHidesWalkInContacts,
+  stripArtistContacts,
+  stripBookedContact,
+  scrubWalkInSessions,
+  scrubWalkInSongs,
+  walkInContactsHidden,
+} from "./lib/visitorContacts";
 import { isReleasable } from "./lib/guardrails";
 
 const stageV = v.union(
@@ -71,9 +81,10 @@ export const list = query({
     const artists = new Map(
       (await Promise.all(artistIds.map((id) => ctx.db.get(id)))).filter(Boolean).map((a) => [a!._id, a!]),
     );
+    const shown = await scrubWalkInSongs(ctx, rows);
     return (
       await Promise.all(
-        rows.map(async (r) => ({
+        shown.map(async (r) => ({
           ...r,
           artistName: artists.get(r.artistId)?.name ?? "Unknown",
           coverUrl: r.coverArtId ? await fileUrl(ctx, r.coverArtId) : null,
@@ -113,16 +124,41 @@ export const get = query({
       ctx.db.query("syncOpportunities").withIndex("by_song", (q) => q.eq("songId", id)).collect(),
     ]);
 
+    // A walk-in's name stays on the song; their email and phone, and the
+    // contact a booking was made with, do not (#221 M2).
+    const caps = await callerCapabilities(ctx);
+    const hideArtist = walkInContactsHidden(artist, caps);
+    const walkInIds = hideArtist
+      ? new Set<string>()
+      : new Set(
+          (
+            await Promise.all([...new Set(sessions.map((s) => s.artistId))].map((id) => ctx.db.get(id)))
+          )
+            .filter((a) => walkInContactsHidden(a, caps))
+            .map((a) => a!._id as string),
+        );
+    const shownSessions = await scrubWalkInSessions(
+      ctx,
+      sessions
+        .sort((a, b) => a.startTime - b.startTime)
+        .map((s) => (hideArtist || walkInIds.has(s.artistId) ? stripBookedContact(s) : s)),
+    );
+    const [shownSong] = await scrubWalkInSongs(ctx, [song]);
+
+    // Client money (invoices.read): the artist's lifetime value, each
+    // session's rate/deposit/paid, and a sync fee. Drop, never zero.
+    const sight = await currentMoneySight(ctx);
+    const shownArtist = hideArtist && artist ? stripArtistContacts(artist) : artist;
     return {
-      ...song,
-      artist,
+      ...shownSong,
+      artist: shownArtist ? redactMoney("artists", shownArtist, sight) : shownArtist,
       coverUrl: song.coverArtId ? await fileUrl(ctx, song.coverArtId) : null,
-      sessions: sessions.sort((a, b) => a.startTime - b.startTime),
+      sessions: redactEach("sessions", shownSessions, sight),
       deliverables: deliverables.sort((a, b) => b.version - a.version),
       openComments: comments.filter((c) => !c.resolved).length,
       split,
       campaign,
-      syncs,
+      syncs: redactEach("syncOpportunities", syncs, sight),
     };
   },
 });
@@ -148,9 +184,13 @@ export const overview = query({
 
     // Open balance = sum of what's still owed across the song's sessions.
     // Outstanding mirrors payments.ts: rateCents - amountPaidCents, floored at 0.
+    // Money: invoices.read. Staff without it get no figure and no "Collect balance" cue.
+    const sight = await currentMoneySight(ctx);
     let openBalanceCents = 0;
-    for (const s of sessions) {
-      openBalanceCents += Math.max(0, s.rateCents - (s.amountPaidCents ?? 0));
+    if (sight.money) {
+      for (const s of sessions) {
+        openBalanceCents += Math.max(0, s.rateCents - (s.amountPaidCents ?? 0));
+      }
     }
 
     // Has any completed session that has not yet produced a recap artifact?
@@ -172,7 +212,7 @@ export const overview = query({
 
     // Next-action heuristic, in priority order.
     let nextAction: string;
-    if (openBalanceCents > 0) nextAction = "Collect balance";
+    if (sight.money && openBalanceCents > 0) nextAction = "Collect balance";
     else if (completedAwaitingRecap) nextAction = "Send recap";
     else if (splitIncomplete) nextAction = "Complete split sheet";
     else nextAction = "On track";
@@ -185,7 +225,7 @@ export const overview = query({
       ownerName: owner?.name ?? null,
       clientId: artist?._id ?? null,
       clientName: artist?.name ?? null,
-      openBalanceCents,
+      openBalanceCents: sight.money ? openBalanceCents : null,
       sessionCount: sessions.length,
       splitStatus: split?.status ?? null,
       nextAction,
@@ -230,11 +270,15 @@ export const aiActivity = query({
       await ctx.db.query("aiArtifacts").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()
     ).filter((a) => a.sessionId == null);
 
+    const sight = await currentMoneySight(ctx);
     const seen = new Set<string>();
-    const artifacts = [...sessionArtifacts, ...orgArtifacts]
-      .filter((a) => a.orgId === orgId && a.status !== "dismissed")
-      .filter((a) => (seen.has(a._id) ? false : (seen.add(a._id), true)))
-      .sort((a, b) => b.generatedAt - a.generatedAt)
+    const artifacts = redactArtifacts(
+      [...sessionArtifacts, ...orgArtifacts]
+        .filter((a) => a.orgId === orgId && a.status !== "dismissed")
+        .filter((a) => (seen.has(a._id) ? false : (seen.add(a._id), true)))
+        .sort((a, b) => b.generatedAt - a.generatedAt),
+      sight,
+    )
       .map((a) => ({
         _id: a._id,
         kind: a.kind,
@@ -248,7 +292,7 @@ export const aiActivity = query({
       }));
 
     // Insights pinned to this song or one of its sessions.
-    const insights = (
+    const pinned = (
       await ctx.db.query("insights").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()
     )
       .filter((i) => {
@@ -257,8 +301,8 @@ export const aiActivity = query({
         if (i.entityType === "session" && i.entityId && sessionIds.has(i.entityId)) return true;
         return false;
       })
-      .sort((a, b) => b._creationTime - a._creationTime)
-      .map((i) => ({
+      .sort((a, b) => b._creationTime - a._creationTime);
+    const insights = redactInsights(pinned, sight).map((i) => ({
         _id: i._id,
         kind: i.kind,
         title: i.title,
@@ -278,7 +322,8 @@ export const picker = query({
     const orgId = await currentOrg(ctx);
     let rows = await ctx.db.query("songs").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     if (artistId) rows = rows.filter((r) => r.artistId === artistId);
-    return rows.map((r) => ({ _id: r._id, title: r.title, stage: r.stage }));
+    const shown = await scrubWalkInSongs(ctx, rows);
+    return shown.map((r) => ({ _id: r._id, title: r.title, stage: r.stage }));
   },
 });
 
@@ -394,7 +439,13 @@ export const update = mutation({
       const dupe = (
         await ctx.db.query("songs").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect()
       ).find((s) => s._id !== id && s.isrc === patch.isrc);
-      if (dupe) throw new Error(`ISRC ${patch.isrc} is already assigned to "${dupe.title}"`);
+      if (dupe) {
+        throw new Error(
+          (await callerHidesWalkInContacts(ctx))
+            ? `ISRC ${patch.isrc} is already assigned to another song`
+            : `ISRC ${patch.isrc} is already assigned to "${dupe.title}"`,
+        );
+      }
     }
     // Drop keys the caller did not send (undefined). A passed `null` is an
     // explicit clear -> map to `undefined` so db.patch removes the field.

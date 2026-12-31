@@ -1,10 +1,11 @@
 import { fileUrl } from "./lib/media";
-import { query, QueryCtx, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { QueryCtx, MutationCtx } from "./_generated/server";
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { currentOrg } from "./lib/tenant";
 import { requireCapability, resolveViewer } from "./lib/access";
+import { scrubWalkInSessions } from "./lib/visitorContacts";
 import { notify } from "./lib/notify";
 import { closureReason } from "./lib/holidays";
 
@@ -174,7 +175,7 @@ export const mine = query({
     return {
       member: { _id: me._id, name: me.name, role: me.role },
       shifts: await Promise.all(shifts.map((s) => hydrate(ctx, s))),
-      sessions,
+      sessions: await stripWalkInBookedContacts(ctx, sessions),
     };
   },
 });
@@ -463,4 +464,11 @@ export async function ensureSessionShift(
       ? `Heads up - ${engineer.name} is already booked in that window (${conflicts.length} overlap${conflicts.length > 1 ? "s" : ""}).`
       : null,
   };
+}
+
+/** Raw session rows for the caller's own schedule: without a walk-in's
+ *  booked contact, and with the walk-in's email or phone scrubbed from the
+ *  session's free text, when the caller lacks visitors.read (#221 M2). */
+async function stripWalkInBookedContacts(ctx: QueryCtx, sessions: Doc<"sessions">[]): Promise<Doc<"sessions">[]> {
+  return scrubWalkInSessions(ctx, sessions);
 }

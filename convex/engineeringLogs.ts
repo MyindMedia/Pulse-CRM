@@ -1,7 +1,8 @@
-import { query } from "./_generated/server";
-import { mutation } from "./functions";
+
+import { mutation, query } from "./functions";
 import { v } from "convex/values";
 import { currentOrg, assertOrg } from "./lib/tenant";
+import { scrubWalkInSessionChildren } from "./lib/visitorContacts";
 
 const signalChainV = v.object({
   track: v.string(),
@@ -21,7 +22,10 @@ export const forSession = query({
       .query("engineeringLogs")
       .withIndex("by_session", (q) => q.eq("sessionId", sessionId))
       .first();
-    return log && log.orgId === orgId ? log : null;
+    if (!log || log.orgId !== orgId) return null;
+    const session = await ctx.db.get(sessionId);
+    // Recall-sheet notes can repeat a walk-in's email or phone (#221).
+    return session ? (await scrubWalkInSessionChildren(ctx, session, [log], ["notes"]))[0] : log;
   },
 });
 

@@ -1,13 +1,25 @@
-import { query, internalQuery, internalAction, action } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalQuery, internalAction } from "./_generated/server";
+import { action, internalMutation, mutation, query } from "./functions";
 import type { QueryCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { currentOrg, currentActor } from "./lib/tenant";
-import { requireCapability } from "./lib/access";
+import { currentOrg, currentActor, currentMoneySight } from "./lib/tenant";
+import { redactInsights, redactApprovals, isMoneyApproval } from "./lib/money";
+import { AccessError, requireCapability } from "./lib/access";
+import {
+  callerCapabilities,
+  canSeeWalkInContacts,
+  scrubWalkInText,
+  walkInArtistsOf,
+  walkInContactsHidden,
+  walkInForRecipient,
+  scrubWalkInsForCaller,
+  scrubStringsDeep,
+} from "./lib/visitorContacts";
 import { tierForOrg } from "./lib/tier";
 import { orgHasFeature } from "./lib/entitlements";
+import { autoSendDecision, AUTO_REMINDER_KINDS } from "./lib/agentAutoSend";
 import { completeJSON, SMART_MODEL } from "./lib/openai";
 import { summarizeGraph } from "./lib/studioGraph";
 import { escapeHtml, stripEmDashes } from "./lib/text";
@@ -58,10 +70,12 @@ const AGENT_SCHEMA = {
 import { tenantGuard, fenceUntrusted } from "./lib/aiGuard";
 import { sendEmail } from "./lib/email";
 import { sendSms } from "./lib/sms";
+import { normalizePhone } from "./lib/phone";
+import { manualStepFor } from "./lib/agentActions";
 import { studioHealthFor } from "./agentHealth";
 import { sameEmail } from "./lib/emailKey";
-import { businessActivity, formatActivity } from "./lib/agentActivity";
-import { orgTz } from "./lib/tz";
+import { businessActivity, formatActivity, MESSAGE_WINDOW } from "./lib/agentActivity";
+import { orgTz, utcOffsetMinutes, isValidTimezone } from "./lib/tz";
 
 /* ============================================================
    Pulse Agent - tenant-isolated AI ops manager, one org at a
@@ -92,6 +106,21 @@ const DEFAULT_POLICY = {
 
 // ── Policy ──────────────────────────────────────────────────────────────
 
+/** "Auto low-risk" was never different from Suggest and is no longer
+ *  offered; a stored auto_low row behaves, and reads, as suggest. */
+export function effectiveAutonomy(stored: string | undefined): "suggest" | "auto_trusted" {
+  return stored === "auto_trusted" ? "auto_trusted" : "suggest";
+}
+
+export const AGENT_OFF_MESSAGE = "The assistant is turned off for this studio. Turn it on in Agent settings to use it.";
+
+/** The "Agent enabled" switch. Off means the Pulse Agent does not run: no
+ *  chat answers, no saved questions, no scans, no daily summary. */
+export async function agentEnabledFor(ctx: QueryCtx, orgId: string): Promise<boolean> {
+  const row = await ctx.db.query("agentPolicies").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
+  return row?.enabled ?? DEFAULT_POLICY.enabled;
+}
+
 export const getPolicy = query({
   args: {},
   handler: async (ctx) => {
@@ -101,7 +130,7 @@ export const getPolicy = query({
       enabled: row?.enabled ?? DEFAULT_POLICY.enabled,
       defaultTone: row?.defaultTone ?? DEFAULT_POLICY.defaultTone,
       customToneInstructions: row?.customToneInstructions,
-      autonomy: row?.autonomy ?? DEFAULT_POLICY.autonomy,
+      autonomy: effectiveAutonomy(row?.autonomy),
       digestEnabled: row?.digestEnabled ?? DEFAULT_POLICY.digestEnabled,
       digestHourLocal: row?.digestHourLocal ?? DEFAULT_POLICY.digestHourLocal,
     };
@@ -128,9 +157,16 @@ export const updatePolicy = mutation({
         ? "dailySummary"
         : "agent";
     const viewer = await requireCapability(ctx, "ops.autonomy.manage", { entitlement });
+    // Sending without approval is the studio owner's switch (decision 3 of
+    // truth-assistant-auto-send). An agency member acting as the studio may
+    // turn it off, never on.
+    if (patch.autonomy === "auto_trusted" && viewer.kind !== "studio_member") {
+      throw new ConvexError("Only the studio's owner can let the assistant send without approval.");
+    }
     const orgId = ("orgId" in viewer && viewer.orgId) ? viewer.orgId : await currentOrg(ctx);
     const existing = await ctx.db.query("agentPolicies").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
     const clean = Object.fromEntries(Object.entries(patch).filter(([, val]) => val !== undefined));
+    if (clean.autonomy !== undefined) clean.autonomy = effectiveAutonomy(clean.autonomy as string);
     if (existing) await ctx.db.patch(existing._id, { ...clean, updatedAt: Date.now() });
     else await ctx.db.insert("agentPolicies", { orgId, ...DEFAULT_POLICY, ...clean, updatedAt: Date.now() });
   },
@@ -147,7 +183,9 @@ export const listRuns = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(limit ?? 20);
-    return rows;
+    // Assistant transcripts can quote a client's email or phone (#221 M2).
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return rows.map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -158,7 +196,11 @@ export const getRun = query({
     const run = await ctx.db.get(id);
     if (!run || run.orgId !== orgId) return null;
     const messages = await ctx.db.query("agentMessages").withIndex("by_run", (q) => q.eq("runId", id)).collect();
-    return { run, messages: messages.sort((a, b) => a._creationTime - b._creationTime) };
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return {
+      run: scrubStringsDeep(run, scrub),
+      messages: messages.sort((a, b) => a._creationTime - b._creationTime).map((m) => scrubStringsDeep(m, scrub)),
+    };
   },
 });
 
@@ -166,11 +208,14 @@ export const listInsights = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentInsights")
       .withIndex("by_org_status", (q) => q.eq("orgId", orgId).eq("status", "active"))
       .order("desc")
       .take(20);
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    // Same rule as insights.open: drop rows whose prose carries a figure.
+    return redactInsights(rows, await currentMoneySight(ctx)).map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -178,11 +223,13 @@ export const listApprovals = query({
   args: {},
   handler: async (ctx) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("agentApprovals")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(40);
+    const scrub = await scrubWalkInsForCaller(ctx, orgId);
+    return redactApprovals(rows, await currentMoneySight(ctx)).map((r) => scrubStringsDeep(r, scrub));
   },
 });
 
@@ -194,6 +241,15 @@ export const createRun = mutation({
     const orgId = ("orgId" in viewer && viewer.orgId) ? viewer.orgId : await currentOrg(ctx);
     const clerkUserId = "clerkUserId" in viewer ? viewer.clerkUserId : undefined;
 
+    // A money question goes to the Accounting agent, which has its own switch.
+    // Everything else is the Pulse Agent: when the owner has turned it off,
+    // say so instead of quietly running it anyway.
+    const route = routeIntent(prompt);
+    const toAccounting = route?.agent === "accounting" && (await accountingIsOn(ctx, orgId));
+    if (!toAccounting && !(await agentEnabledFor(ctx, orgId))) {
+      throw new ConvexError(AGENT_OFF_MESSAGE);
+    }
+
     const runId = await ctx.db.insert("agentRuns", {
       orgId,
       clerkUserId,
@@ -204,10 +260,8 @@ export const createRun = mutation({
     });
     await ctx.db.insert("agentMessages", { orgId, runId, role: "user", body: prompt });
     await ctx.db.insert("agentAuditLogs", { orgId, runId, event: "run.created", actor: clerkUserId, at: Date.now() });
-    // A money question goes to the Accounting agent, not the general one.
     // The general agent never reads the books (lib/agentScope.ts).
-    const route = routeIntent(prompt);
-    if (route?.agent === "accounting" && (await accountingIsOn(ctx, orgId))) {
+    if (toAccounting && route) {
       await ctx.db.insert("agentAuditLogs", { orgId, runId, event: "run.routed", detail: `accounting: ${route.reason}`, actor: clerkUserId, at: Date.now() });
       await ctx.scheduler.runAfter(0, internal.accountingAgent.answerRun, { runId, orgId, prompt });
       return runId;
@@ -406,12 +460,19 @@ export const _finalize = internalMutation({
       await ctx.db.insert("agentAuditLogs", { orgId: a.orgId, runId: a.runId, event: "insight.created", detail: f.title, at: now });
     }
     const validTypes = new Set(["send_email", "send_sms", "create_invoice", "update_invoice", "schedule_session", "enable_automation", "deliver_files", "update_client_record"]);
-    // Controlled autonomy: only "auto_trusted" auto-runs, and only low-risk
-    // client reminders (send_email/send_sms). Everything else always waits.
-    const autoOk = new Set(["send_email", "send_sms"]);
+    // Controlled autonomy: only "auto_trusted" on a plan that includes it
+    // right now, and only a named, low-risk reminder to one of this studio's
+    // own clients (lib/agentAutoSend.ts). Everything else always waits.
+    const autoCache = {};
+    // The conversation the model read began one message window before the
+    // run started; a recipient must have been on file before that.
+    const runDoc = await ctx.db.get(a.runId);
+    const conversationStart = (runDoc?._creationTime ?? now) - MESSAGE_WINDOW;
     for (const ap of a.approvals ?? []) {
       if (!validTypes.has(ap.actionType)) continue;
-      const auto = a.autonomy === "auto_trusted" && ap.riskLevel === "low" && autoOk.has(ap.actionType);
+      const auto = (await autoSendDecision(ctx, a.orgId, {
+        autonomy: a.autonomy, conversationStart, actionType: ap.actionType, riskLevel: ap.riskLevel, proposedPayload: ap.proposedPayload,
+      }, autoCache)).auto;
       const approvalId = await ctx.db.insert("agentApprovals", {
         orgId: a.orgId, runId: a.runId, actionType: ap.actionType as never,
         title: ap.title, explanation: ap.explanation, proposedPayload: ap.proposedPayload,
@@ -466,8 +527,14 @@ export const runAgentLLM = internalAction({
   args: { runId: v.id("agentRuns"), orgId: v.string(), prompt: v.string(), runType: v.string() },
   handler: async (ctx, { runId, orgId, prompt }) => {
     try {
-      const cx = await ctx.runQuery(internal.agent._context, { orgId });
       const policy = await ctx.runQuery(internal.agent._policyFor, { orgId });
+      // Every path into the model comes through here (chat, saved questions,
+      // scans, the daily summary), so the off switch is enforced here too.
+      if (!policy.enabled) {
+        await ctx.runMutation(internal.agent._finalize, { runId, orgId, status: "failed", error: AGENT_OFF_MESSAGE });
+        return;
+      }
+      const cx = await ctx.runQuery(internal.agent._context, { orgId });
       const tone = policy.defaultTone === "custom" && policy.customToneInstructions
         ? policy.customToneInstructions
         : policy.defaultTone;
@@ -486,6 +553,7 @@ export const runAgentLLM = internalAction({
         "Be specific and concise. No filler.",
         "Respond with ONLY a JSON object matching: { summary: string, findings: [{title, severity: info|opportunity|warning|critical, explanation}], recommendedActions: [{title, actionType, riskLevel: low|medium|high|critical, approvalRequired: boolean, explanation, proposedPayload}], draft?: string }",
         "actionType must be one of: send_email, send_sms, create_invoice, update_invoice, schedule_session, enable_automation, deliver_files, update_client_record.",
+        `For send_email and send_sms the proposedPayload is { to, subject?, body, reminderKind? }. Set reminderKind only when the message is purely one of: ${AUTO_REMINDER_KINDS.join(", ")}.`,
       ].join("\n");
 
       const s = cx.summary;
@@ -642,11 +710,27 @@ export const _policyFor = internalQuery({
       enabled: row?.enabled ?? DEFAULT_POLICY.enabled,
       defaultTone: row?.defaultTone ?? DEFAULT_POLICY.defaultTone,
       customToneInstructions: row?.customToneInstructions,
-      autonomy: row?.autonomy ?? DEFAULT_POLICY.autonomy,
+      autonomy: effectiveAutonomy(row?.autonomy),
       digestEnabled: row?.digestEnabled ?? DEFAULT_POLICY.digestEnabled,
     };
   },
 });
+
+
+/** Money-bearing approvals are hidden from listApprovals without
+ *  invoices.read; refuse decide-by-id the same way so a manager with
+ *  money off cannot approve a hidden create_invoice they already have
+ *  an id for. */
+function assertCanDecideApproval(
+  sight: { money: boolean },
+  ap: { actionType?: string; title?: string; explanation?: string; proposedPayload?: unknown },
+  editedPayload?: unknown,
+) {
+  const row = editedPayload !== undefined ? { ...ap, proposedPayload: editedPayload } : ap;
+  if (!sight.money && isMoneyApproval(row)) {
+    throw new AccessError("CAPABILITY_DENIED", "invoices.read required to act on a money approval");
+  }
+}
 
 // ── Approvals: approve / reject / execute ───────────────────────────────
 
@@ -658,6 +742,7 @@ export const approveRequest = mutation({
     const ap = await ctx.db.get(id);
     if (!ap || ap.orgId !== orgId) throw new ConvexError("Not found");
     if (ap.status !== "pending") throw new ConvexError(`Already ${ap.status}`);
+    assertCanDecideApproval(await currentMoneySight(ctx), ap, editedPayload);
     await ctx.db.patch(id, {
       status: "approved",
       decidedBy: "clerkUserId" in viewer ? viewer.clerkUserId : await currentActor(ctx),
@@ -676,6 +761,7 @@ export const rejectRequest = mutation({
     const viewer = await requireCapability(ctx, "ops.action.approve", { orgId });
     const ap = await ctx.db.get(id);
     if (!ap || ap.orgId !== orgId) throw new ConvexError("Not found");
+    assertCanDecideApproval(await currentMoneySight(ctx), ap);
     await ctx.db.patch(id, {
       status: "rejected",
       decidedBy: "clerkUserId" in viewer ? viewer.clerkUserId : undefined,
@@ -701,8 +787,10 @@ export const dismissInsight = mutation({
 export const executeApproval = internalAction({
   args: { id: v.id("agentApprovals") },
   handler: async (ctx, { id }) => {
-    const ap = await ctx.runQuery(internal.agent._approvalForExec, { id });
-    if (!ap || ap.status !== "approved") return;
+    // Claim the row in one mutation so a second call (retry, double click,
+    // duplicate schedule) finds it already claimed and sends nothing.
+    const ap = await ctx.runMutation(internal.agent._claimForExec, { id });
+    if (!ap) return;
     let ok = false;
     let result = "";
     try {
@@ -711,15 +799,28 @@ export const executeApproval = internalAction({
         const status = await sendEmail({ to: p.to, subject: p.subject ?? "A note from the studio", html: `<div>${escapeHtml(p.body ?? "").replace(/\n/g, "<br/>")}</div>` });
         ok = status !== "failed"; result = `email ${status}`;
       } else if (ap.actionType === "send_sms" && p.to) {
-        const status = await sendSms({ to: p.to, body: p.body ?? "" });
-        ok = status !== "failed"; result = `sms ${status}`;
+        // STOP is final: never text a number that opted out, even on approval.
+        const phone = normalizePhone(p.to);
+        if (phone && (await ctx.runQuery(internal.sms._isOptedOut, { phone }))) {
+          ok = false; result = "sms skipped: recipient replied STOP";
+        } else {
+          const status = await sendSms({ to: p.to, body: p.body ?? "" });
+          ok = status !== "failed"; result = `sms ${status}`;
+        }
       } else if (ap.actionType === "enable_automation") {
         const created = await ctx.runMutation(internal.agentAutomations._fromApproval, { orgId: ap.orgId, payload: ap.proposedPayload });
         ok = created; result = created ? "automation created" : "automation payload missing a prompt";
+      } else if (ap.actionType === "send_email" || ap.actionType === "send_sms") {
+        // A send with nobody to send to: nothing went out, so it is recorded
+        // as failed, never as approved.
+        ok = false; result = "not sent: no recipient";
       } else {
-        // Other action types are recorded as approved but executed by their own
-        // modules / a future executor; mark executed with a note.
-        ok = true; result = "approved (no auto-executor for this action type yet)";
+        // No executor for this type (lib/agentActions.ts). Record the approval
+        // and what is still to be done; never mark it executed, because nothing
+        // was created.
+        const step = manualStepFor(ap.actionType);
+        await ctx.runMutation(internal.agent._markNotDone, { id, result: step ? `Approved, not done by Pulse. ${step}` : "Approved, not done by Pulse." });
+        return;
       }
     } catch (err) {
       ok = false; result = err instanceof Error ? err.message : "execution error";
@@ -731,6 +832,29 @@ export const executeApproval = internalAction({
 export const _approvalForExec = internalQuery({
   args: { id: v.id("agentApprovals") },
   handler: async (ctx, { id }) => await ctx.db.get(id),
+});
+
+/** Returns the approval only to the first caller that finds it approved and
+ *  not yet being carried out. Mutations are serialized, so exactly one wins. */
+export const _claimForExec = internalMutation({
+  args: { id: v.id("agentApprovals") },
+  handler: async (ctx, { id }) => {
+    const ap = await ctx.db.get(id);
+    if (!ap || ap.status !== "approved" || ap.executingAt !== undefined) return null;
+    await ctx.db.patch(id, { executingAt: Date.now() });
+    return ap;
+  },
+});
+
+export const _markNotDone = internalMutation({
+  args: { id: v.id("agentApprovals"), result: v.string() },
+  handler: async (ctx, { id, result }) => {
+    const ap = await ctx.db.get(id);
+    if (!ap) return;
+    // Status stays "approved": the person said yes, nothing was carried out.
+    await ctx.db.patch(id, { result });
+    await ctx.db.insert("agentAuditLogs", { orgId: ap.orgId, runId: ap.runId, event: "approval.not_executed", detail: result, at: Date.now() });
+  },
 });
 
 export const _markExecuted = internalMutation({
@@ -831,13 +955,26 @@ export const mergedDraftEmail = query({
     const c = await resolveDraftSend(ctx, orgId, a);
     if (!c) return null;
     const values = { firstName: c.firstName, roomName: c.roomName };
-    const body = applyMergeTokens(c.body, values);
-    const subject = applyMergeTokens(c.subject, values);
+    let body = applyMergeTokens(c.body, values);
+    let subject = applyMergeTokens(c.subject, values);
+    let to = c.to;
+    // A walk-in's address is not shown to a caller without visitors.read,
+    // and neither is an email or phone quoted in the draft (#221 M2).
+    const caps = await callerCapabilities(ctx);
+    if (!canSeeWalkInContacts(caps)) {
+      const walkIns = await walkInArtistsOf(ctx, orgId);
+      const artist = c.artistId ? await ctx.db.get(c.artistId) : null;
+      if (walkInContactsHidden(artist, caps) || walkInForRecipient(walkIns, to) !== null) to = null;
+      for (const w of walkIns) {
+        body = scrubWalkInText(body, w);
+        subject = scrubWalkInText(subject, w);
+      }
+    }
     return {
-      to: c.to,
+      to,
       subject,
       body,
-      canSend: Boolean(c.artistId && c.to) && !hasUnmergedTokens(body) && !hasUnmergedTokens(subject),
+      canSend: Boolean(c.artistId && to) && !hasUnmergedTokens(body) && !hasUnmergedTokens(subject),
     };
   },
 });
@@ -971,8 +1108,8 @@ const DIGEST_PROMPT =
 /** Start a digest run for one org if it's enabled, the org-local hour matches
  *  the policy's digestHourLocal, and the last digest is >20h old (one per day).
  *  The schedule decision itself is the pure isDigestDue() in
- *  lib/digestSchedule.ts; "org-local" is UTC because orgs carry no timezone
- *  field (documented there). Returns the runId to kick, or null. */
+ *  lib/digestSchedule.ts; the hour is read in the studio's own time zone
+ *  when one is on file, else against UTC. Returns the runId to kick, or null. */
 export const _maybeStartDigest = internalMutation({
   args: { orgId: v.string() },
   handler: async (ctx, { orgId }): Promise<Id<"agentRuns"> | null> => {
@@ -984,10 +1121,15 @@ export const _maybeStartDigest = internalMutation({
     // switch the module off for one studio.
     if (!(await orgHasFeature(ctx, orgId, "dailySummary"))) return null;
     const now = Date.now();
+    // The hour the owner picked is a studio-local hour: read it in the
+    // studio's time zone (set in Workspace, or from a staff phone). A studio
+    // with no zone on file keeps the old UTC reading rather than a guess.
+    const org = await ctx.db.query("orgs").withIndex("by_org", (q) => q.eq("orgId", orgId)).first();
     const due = isDigestDue({
       now,
       digestHourLocal: policy?.digestHourLocal ?? DEFAULT_POLICY.digestHourLocal,
       lastDigestAt: policy?.lastDigestAt,
+      utcOffsetMinutes: org?.timezone && isValidTimezone(org.timezone) ? utcOffsetMinutes(now, org.timezone) : 0,
     });
     if (!due) return null;
 
@@ -1026,7 +1168,6 @@ type Parsed = {
   recommendedActions?: ParsedAction[];
 };
 
-
 /** Whole-dollar money for human-facing copy. Never cents. */
 function usd(cents?: number): string {
   return `$${Math.round((cents ?? 0) / 100).toLocaleString("en-US")}`;
@@ -1038,8 +1179,9 @@ function weakestAreas(components: { label: string; score: number }[]): string {
   return sorted.map((c) => c.label.toLowerCase()).join(" and ") || "none";
 }
 
-function normalizeRisk(r?: string): "low" | "medium" | "high" | "critical" {
-  return r === "medium" || r === "high" || r === "critical" ? r : "low";
+/** A missing or unknown risk is medium: it never auto-sends. */
+export function normalizeRisk(r?: string): "low" | "medium" | "high" | "critical" {
+  return r === "low" || r === "high" || r === "critical" ? r : "medium";
 }
 function normalizeSeverity(s?: string): "info" | "opportunity" | "warning" | "critical" {
   return s === "opportunity" || s === "warning" || s === "critical" ? s : "info";

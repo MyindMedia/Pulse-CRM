@@ -42,6 +42,7 @@ vi.mock("@/lib/use-capabilities", () => ({
     loaded: viewer.loaded,
     can: (cap: string) => viewer.caps.has(cap) || viewer.caps.has(`${cap}.own`),
     canSeeFinancials: false,
+    canSeeClientMoney: false,
   }),
 }));
 

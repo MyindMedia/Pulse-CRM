@@ -9,14 +9,22 @@ import { ShellFrame } from "@/components/shell/shell-frame";
    BootShell (boot-shell.tsx) fills the same frame with the cached dashboard.
    Icons are left out (empty keys of the same size) for the same reason. */
 
+const DEFAULT_SEARCH_LABEL = "Search clients, sessions";
+
 export function BootChassis({
   collapsed = false,
   title,
   titleRef,
   actionsRef,
+  searchLabel = DEFAULT_SEARCH_LABEL,
   children,
 }: {
   collapsed?: boolean;
+  /** What the search well says. The safe default names no invoices; BootShell
+   *  passes the role-aware copy (src/lib/palette.ts paletteCopy). Kept a plain
+   *  string so this file, which every route's loading boundary ships, imports
+   *  nothing for it. */
+  searchLabel?: string;
   /** The nav label; a skeleton bar when unknown. */
   title?: string;
   titleRef?: (el: HTMLElement | null) => void;
@@ -35,7 +43,7 @@ export function BootChassis({
         data-snapshot=""
         data-boot-shell=""
         rail={<BootRail collapsed={collapsed} />}
-        topbar={<BootTopbar title={title} titleRef={titleRef} actionsRef={actionsRef} />}
+        topbar={<BootTopbar title={title} titleRef={titleRef} actionsRef={actionsRef} searchLabel={searchLabel} />}
         after={<BootTabBar />}
       >
         {children ?? <BaySkeleton />}
@@ -67,10 +75,12 @@ function BootTopbar({
   title,
   titleRef,
   actionsRef,
+  searchLabel,
 }: {
   title?: string;
   titleRef?: (el: HTMLElement | null) => void;
   actionsRef?: (el: HTMLElement | null) => void;
+  searchLabel: string;
 }) {
   return (
     <header className="pl-card relative flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3 lg:min-h-[76px] lg:flex-nowrap lg:gap-x-4 lg:px-6 lg:py-3">
@@ -93,7 +103,7 @@ function BootTopbar({
       </div>
       <span className="pl-search hidden min-w-[200px] flex-1 md:flex">
         <span aria-hidden className="size-4 shrink-0" />
-        <span className="truncate">Search clients, sessions, invoices</span>
+        <span className="truncate">{searchLabel}</span>
       </span>
       <div className="flex items-center gap-2 md:contents">
         <span className="pl-icon-key grid md:hidden">

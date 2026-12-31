@@ -7,6 +7,7 @@ import { publicConvex } from "@/lib/convex-server";
 import { getGoogleBadges } from "@/lib/google-places";
 import { jsonLdHtml, SITE_URL } from "@/components/marketing/structured-data";
 import { ListingCard } from "@/components/studios/listing-card";
+import { SHARE_CARD_IMAGES } from "@/lib/og";
 
 /* City Page (openspec/changes/google-reviews-studio-seo): the Listed Studios
    in one city, for "recording studio in <city>" searches. Exists only once
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!c) return { title: "City not found", robots: { index: false } };
   const title = `Recording studios in ${label(c)}`;
   const description = `${c.listings.length} recording studios in ${label(c)} with live open dates and real hourly rates. Book straight with the studio.`;
-  return { title, description, alternates: { canonical: `/studios/in/${city}` }, openGraph: { title, description, url: `/studios/in/${city}` } };
+  return { title, description, alternates: { canonical: `/studios/in/${city}` }, openGraph: { title, description, url: `/studios/in/${city}`, images: SHARE_CARD_IMAGES } };
 }
 
 export default async function CityPage({ params }: Params) {

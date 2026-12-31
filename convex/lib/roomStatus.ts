@@ -1,6 +1,6 @@
 /* ============================================================
    Auto room-status engine.
-   Rooms whose `statusSource` is "auto" (the default) follow the live
+import { callerHidesWalkInContacts } from "./visitorContacts";
    calendar: in_use when a confirmed / in-progress session is happening
    right now, available otherwise. Staff can pin a room to "manual"
    (e.g. to mark it for maintenance) and the recomputer leaves it alone.
@@ -9,6 +9,7 @@
    time to reset the room.
    ============================================================ */
 import type { MutationCtx } from "../_generated/server";
+import { callerHidesWalkInContacts } from "./visitorContacts";
 import { roomConflict, conflictMessage, sessionHoldsSlot } from "./roomBusy";
 import type { Doc, Id } from "../_generated/dataModel";
 
@@ -120,7 +121,9 @@ export async function assertNoBufferConflict(
       other.endTime + BUFFER_MS > startTime;
     if (overlapping) {
       throw new Error(
-        `Booking conflicts with "${other.title}" in this room. Sessions need a ${BUFFER_MIN}-minute reset between them.`,
+        (await callerHidesWalkInContacts(ctx))
+          ? `Booking conflicts with another session in this room. Sessions need a ${BUFFER_MIN}-minute reset between them.`
+          : `Booking conflicts with "${other.title}" in this room. Sessions need a ${BUFFER_MIN}-minute reset between them.`,
       );
     }
   }

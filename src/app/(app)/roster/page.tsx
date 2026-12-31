@@ -24,6 +24,7 @@ import { StatusFilter, type StatusFilterValue } from "@/components/roster/status
 import { GenreChips } from "@/components/roster/genre-chips";
 import { artistTypeLabel } from "@/components/roster/constants";
 import { useDebouncedValue } from "@/components/roster/use-debounced-value";
+import { useCapabilities } from "@/lib/use-capabilities";
 
 const COLUMN_COUNT = 7;
 
@@ -31,7 +32,8 @@ type ArtistRow = {
   type: string;
   status: string;
   sessionCount: number;
-  lifetimeValueCents: number;
+  // Absent when the caller may not see client money (redacted server-side).
+  lifetimeValueCents?: number;
 };
 
 /** Top-level lenses over the one contacts table. Artists = creative talent you
@@ -40,11 +42,13 @@ type ArtistRow = {
 const SEGMENTS: { key: string; label: string; match: (a: ArtistRow) => boolean }[] = [
   { key: "all", label: "All", match: () => true },
   { key: "artists", label: "Artists", match: (a) => ["artist", "band", "songwriter", "producer"].includes(a.type) },
-  { key: "clients", label: "Clients", match: (a) => a.sessionCount > 0 || a.lifetimeValueCents > 0 },
+  { key: "clients", label: "Clients", match: (a) => a.sessionCount > 0 || (a.lifetimeValueCents ?? 0) > 0 },
   { key: "leads", label: "Leads", match: (a) => a.status === "lead" },
 ];
 
 function RosterView() {
+  // Lifetime value is client money (spec 03): no column without invoices.read.
+  const { canSeeClientMoney } = useCapabilities();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -224,7 +228,7 @@ function RosterView() {
               <TH>Reliability</TH>
               <TH>Genres</TH>
               <TH className="text-right">Sessions</TH>
-              <TH className="text-right">Lifetime value</TH>
+              {canSeeClientMoney && <TH className="text-right">Lifetime value</TH>}
               <TH className="text-right">Last contact</TH>
             </TR>
           </THead>
@@ -241,7 +245,7 @@ function RosterView() {
                         </div>
                       </div>
                     </TD>
-                    {Array.from({ length: COLUMN_COUNT - 1 }).map((__, j) => (
+                    {Array.from({ length: COLUMN_COUNT - (canSeeClientMoney ? 1 : 2) }).map((__, j) => (
                       <TD key={j}>
                         <Skeleton className="h-4 w-16" />
                       </TD>
@@ -288,9 +292,11 @@ function RosterView() {
                       <TD className="text-right font-meta tabular-nums text-steel">
                         {artist.sessionCount}
                       </TD>
-                      <TD className="text-right font-meta tabular-nums font-medium text-bone">
-                        {money(artist.lifetimeValueCents, { compact: true })}
-                      </TD>
+                      {canSeeClientMoney && (
+                        <TD className="text-right font-meta tabular-nums font-medium text-bone">
+                          {money(artist.lifetimeValueCents, { compact: true })}
+                        </TD>
+                      )}
                       <TD className="text-right text-steel/70">
                         {artist.lastContactAt ? relativeTime(artist.lastContactAt) : "-"}
                       </TD>

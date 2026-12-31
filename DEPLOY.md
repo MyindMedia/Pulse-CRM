@@ -102,3 +102,13 @@ git revert HEAD && git push
 # The Convex side is safe to leave - the new tables and functions sit unused
 # until the frontend calls them again.
 ```
+
+## Schema indexes: deploy Convex before the site
+
+These indexes must exist on the deployment before the functions that read
+them run, so **deploy Convex before the site**:
+
+- #219's indexes: `sessions.by_artist`, `sessions.by_artist_start`, `invoices.by_artist`, `invoices.by_org_number`.
+- `artists.by_org_source` (`["orgId", "source"]`), added by #221. The walk-in
+  contact scrub loads a studio's walk-ins through it on every public call by
+  a caller without `visitors.read`.

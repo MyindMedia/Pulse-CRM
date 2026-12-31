@@ -29,7 +29,7 @@ export function MobileAppSection() {
           <div className="relative grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
             <div className="flex flex-col items-start gap-7">
               <p className="chrome-meta text-[0.6875rem] text-gold">
-                My Studio Pulse &middot; Free on the App Store
+                The Pulse app &middot; Free on the App Store
               </p>
               <h2
                 className="chrome-display max-w-[14ch] text-balance text-4xl text-bone sm:text-6xl"
@@ -38,9 +38,9 @@ export function MobileAppSection() {
                 Run the studio from your iPhone
               </h2>
               <p className="font-grotesk max-w-[44ch] text-[17px] font-medium tracking-[-0.01em] text-mist/80">
-                The free iPhone app for studios on Pulse. Your team clocks in from their phones
+                The Pulse app is the free iPhone companion to Pulse OS. Your team clocks in from their phones
                 and tracks the schedule. You see bank balances, receipts matched automatically and
-                what each client owes, on the same accounts you use here.
+                what each client owes, on the same Pulse OS accounts you use here.
               </p>
 
               <DownloadBlock />

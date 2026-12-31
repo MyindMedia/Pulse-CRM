@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import { toast } from "sonner";
+import { bookingToast } from "@/lib/checkout-view";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import {
@@ -34,6 +35,7 @@ import {
   emptyBookingForm,
   type BookingFormValues,
 } from "@/components/book/booking-form";
+import { RoomPhoto } from "@/components/media/room-photo";
 import {
   AddOnsPicker,
   emptyAddOns,
@@ -208,11 +210,7 @@ function RoomDetailView() {
         // Closes the funnel this visitor started. Server-written from here on.
         visitorKey: visitorKey() ?? undefined,
       });
-      toast.success(
-        pricingHidden
-          ? "Request sent. The studio will confirm by email and text."
-          : "Booking held - finish payment to confirm.",
-      );
+      toast.success(bookingToast(result, pricingHidden));
       router.push(`/book/${slug}/checkout/${result.sessionId}`);
     } catch (err) {
       const message =
@@ -236,10 +234,10 @@ function RoomDetailView() {
       {/* Hero band - the actual room shot, if set */}
       {(room.heroUrl ?? room.heroImageUrl) && (
         <div className="relative overflow-hidden rounded-chrome border border-graphite/50 shadow-elev-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <RoomPhoto
             src={(room.heroUrl ?? room.heroImageUrl)!}
             alt={`${room.name} interior`}
+            sizes="(max-width: 1024px) 100vw, 1024px"
             className="aspect-[21/9] w-full object-cover"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink via-ink/20 to-transparent" />

@@ -5,13 +5,16 @@ import { PRICING, TIERS, formatUsd } from "@convex/lib/pricing";
 import { LandingNav } from "@/components/marketing/landing-nav";
 import { Footer } from "@/components/marketing/footer";
 import { PULSE_IOS_APP_URL } from "@/components/marketing/app-store";
-import { accessRows, pooledTiers } from "@/components/marketing/plan-facts";
+import { accessRows } from "@/components/marketing/plan-facts";
 import {
   SITE_KEYWORDS,
+  faqPageJsonLd,
   jsonLdHtml,
   mobileApplicationJsonLd,
+  organizationJsonLd,
   softwareApplicationJsonLd,
 } from "@/components/marketing/structured-data";
+import { fromPriceLabel } from "@/components/marketing/pricing-tiers";
 import { PricingPlans } from "./plans";
 import { CompareGroups } from "./compare";
 import {
@@ -23,6 +26,7 @@ import {
   comparisonGroups,
   faqs,
   includesLine,
+  OFFER_PHRASE,
   planCards,
 } from "./model";
 
@@ -38,9 +42,9 @@ const PRICE_LINE = TIERS.map(
   (t) => `${PRICING[t].name} ${formatUsd(PRICING[t].monthlyCents)}/mo`,
 ).join(", ");
 
-const TITLE = "Pricing: Core, Growth and Max | Pulse OS for recording studios";
-const DESCRIPTION = `Pulse OS plans for recording and music studios. ${PRICE_LINE}, with unlimited studios on Max at one flat price. Month to month, no per-seat fees, no booking commission.`;
-const SHARE_TITLE = "Pulse OS pricing. Core, Growth and Max.";
+const TITLE = "Pricing: Core, Growth and Max | Pulse OS and the Pulse app";
+const DESCRIPTION = `Pulse OS plans for recording and music studios, including the Pulse app. Founding offer: ${OFFER_PHRASE}. Regular prices: ${PRICE_LINE}. Month to month, no per-seat fees, no booking commission.`;
+const SHARE_TITLE = "Pulse OS and the Pulse app. Core, Growth and Max.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -51,7 +55,7 @@ export const metadata: Metadata = {
   // this override still carries the social card.
   openGraph: {
     type: "website",
-    siteName: "Pulse",
+    siteName: "Pulse OS",
     url: "/pricing",
     title: SHARE_TITLE,
     description: DESCRIPTION,
@@ -78,7 +82,6 @@ export default function PricingPage() {
   const cards = planCards();
   const groups = comparisonGroups();
   const access = accessRows();
-  const pooled = pooledTiers();
   const app = appTiers();
   const questions = faqs();
 
@@ -86,11 +89,20 @@ export default function PricingPage() {
     <div className="theme-dark-island relative min-h-dvh overflow-x-hidden bg-ink text-bone">
       <script
         type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(organizationJsonLd()) }}
+      />
+      <script
+        type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdHtml(softwareApplicationJsonLd()) }}
       />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdHtml(mobileApplicationJsonLd()) }}
+      />
+      {/* The same questions and answers the FAQ section below shows. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(faqPageJsonLd(questions)) }}
       />
       <LandingNav />
 
@@ -102,8 +114,13 @@ export default function PricingPage() {
             One studio operating system. Three plans.
           </h1>
           <p className="font-grotesk mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-mist">
-            Pick the plan that matches how your studio works. {includesLine()} Max covers
-            unlimited studios at one flat price.
+            Pick the plan that matches how your studio works. {includesLine()}
+          </p>
+          <p
+            data-founding-offer
+            className="font-grotesk mx-auto mt-5 inline-block rounded-chrome border border-gold/40 bg-gold/10 px-5 py-2 text-sm font-semibold text-gold"
+          >
+            Founding offer: {OFFER_PHRASE}. Card required to start the trial.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link prefetch={false}
@@ -142,8 +159,6 @@ export default function PricingPage() {
         <section aria-labelledby="access-title" className="mx-auto mt-24 max-w-5xl">
           <SectionHead over="What each plan includes" title="Rooms, roles and allowances">
             Every plan is priced by features, never per login.
-            {pooled.length > 0 &&
-              ` On ${pooled.map((t) => PRICING[t].name).join(" and ")}, allowances are shared across all your studios.`}
           </SectionHead>
           <h3 id="access-title" className="sr-only">
             Allowances by plan

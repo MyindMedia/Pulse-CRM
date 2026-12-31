@@ -7,8 +7,8 @@
  * that authorizes the web app, not a second dialect of it that has to be kept
  * in step.
  */
-import { query } from "./_generated/server";
-import { internalMutation } from "./functions";
+
+import { internalMutation, query } from "./functions";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Id, TableNames } from "./_generated/dataModel";
@@ -22,6 +22,68 @@ import {
   tablesFor,
   type MirrorViewer,
 } from "./lib/mirroredTables";
+import type { QueryCtx } from "./_generated/server";
+import {
+  canSeeWalkInContacts,
+  scrubWalkInFields,
+  scrubWalkInText,
+  SESSION_TEXT_FIELDS,
+  SONG_TEXT_FIELDS,
+  walkInArtistsOf,
+} from "./lib/visitorContacts";
+
+/** Mirror rows that can carry a walk-in's contact without being the walk-in
+ *  row itself: a session's `bookedContact` and free text, a song's brief, a
+ *  project's notes, and a message body or subject
+ *  that quotes the walk-in's email or phone. The walk-in artist rows are
+ *  already dropped by rowAllowed (#221, M2 on 2026-12-16). */
+async function scrubMirrorDocs(
+  ctx: QueryCtx,
+  orgId: string,
+  viewer: MirrorViewer,
+  table: string,
+  docs: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+  if (canSeeWalkInContacts(viewer.capabilities)) return docs;
+  if (table !== "sessions" && table !== "clientMessages" && table !== "songs" && table !== "projects") return docs;
+  const walkIns = await walkInArtistsOf(ctx, orgId);
+  if (walkIns.length === 0) return docs;
+  const ids = new Set(walkIns.map((a) => a._id as string));
+  if (table === "sessions") {
+    // The booked contact, and the walk-in's email or phone typed into the
+    // session's own free text (notes, title, ...) leave (#221 re-check).
+    return docs.map((d) =>
+      typeof d.artistId === "string" && ids.has(d.artistId)
+        ? scrubWalkInFields(d, walkIns.find((a) => (a._id as string) === d.artistId), SESSION_TEXT_FIELDS, true)
+        : d,
+    );
+  }
+  if (table === "songs") {
+    return docs.map((d) =>
+      typeof d.artistId === "string" && ids.has(d.artistId)
+        ? scrubWalkInFields(d, walkIns.find((a) => (a._id as string) === d.artistId), SONG_TEXT_FIELDS)
+        : d,
+    );
+  }
+  if (table === "projects") {
+    // A project has no artist column: scrub every walk-in's email and phone.
+    return docs.map((d) => {
+      let out = d;
+      for (const w of walkIns) out = scrubWalkInFields(out, w, ["name", "notes"]);
+      return out;
+    });
+  }
+  return docs.map((d) => {
+    const own = typeof d.artistId === "string" ? walkIns.find((a) => (a._id as string) === d.artistId) : undefined;
+    const targets = own ? [own] : walkIns;
+    let body = d.body, subject = d.subject;
+    for (const w of targets) {
+      if (typeof body === "string") body = scrubWalkInText(body, w);
+      if (typeof subject === "string") subject = scrubWalkInText(subject, w);
+    }
+    return { ...d, ...(typeof d.body === "string" ? { body } : {}), ...(typeof d.subject === "string" ? { subject } : {}) };
+  });
+}
 
 /** The caller's org plus what they may actually read.
  *
@@ -131,9 +193,15 @@ export const snapshot = query({
       // may come back short of `limit`; the cursor still advances, so a device
       // paginating an engineer's timeEntries walks the studio's rows and keeps
       // its own.
-      docs: (result.page as unknown as Record<string, unknown>[])
-        .filter((doc) => rowAllowed(table, doc, viewer))
-        .map((doc) => projectDoc(table, doc, viewer)),
+      docs: await scrubMirrorDocs(
+        ctx,
+        orgId,
+        viewer,
+        table,
+        (result.page as unknown as Record<string, unknown>[])
+          .filter((doc) => rowAllowed(table, doc, viewer))
+          .map((doc) => projectDoc(table, doc, viewer)),
+      ),
       cursor: result.continueCursor,
       isDone: result.isDone,
       // Every snapshot page is stamped, so a device knows the point in time its
@@ -195,6 +263,19 @@ export const pullChanges = query({
     const max = pageSize(limit);
     const since = parseCursor(cursor);
     const tag = mirrorSightTag(viewer);
+    // A cursor issued under another sight tag (an older mirror epoch such as
+    // m4 or m5, or a role change) is refused the way cursorIsUsable reports
+    // it: no changes, the same cursor back, and reset: true so the device
+    // re-snapshots instead of keeping rows fetched under the old rules.
+    if (since && since.tag !== tag) {
+      return {
+        changes: [] as { table: string; docId: string; op: string; ts: number; doc: Record<string, unknown> | null }[],
+        cursor: cursor ?? null,
+        isDone: true,
+        reset: true as const,
+        reason: "what this person may see has changed; re-snapshot",
+      };
+    }
 
     /* Ordered by `_creationTime`, not by `ts`.
        `ts` is stamped when the mutation RUNS, and a mutation commits some time
@@ -214,7 +295,7 @@ export const pullChanges = query({
       )
       .order("asc");
 
-    const changes = [];
+    const changes: { table: string; docId: string; op: string; ts: number; doc: Record<string, unknown> | null }[] = [];
     let next = cursor ?? null;
     let examined = 0;
     let isDone = true;
@@ -256,6 +337,15 @@ export const pullChanges = query({
       });
     }
 
+    // Every mirrored table, not only sessions and clientMessages: songs,
+    // projects and projectTasks carry walk-in contacts in free text too
+    // (QA #221 re-check of 98e02673). scrubMirrorDocs leaves other tables as is.
+    if (!canSeeWalkInContacts(viewer.capabilities)) {
+      for (const c of changes) {
+        if (!c.doc) continue;
+        c.doc = (await scrubMirrorDocs(ctx, orgId, viewer, c.table, [c.doc]))[0];
+      }
+    }
     return { changes, cursor: next, isDone };
   },
 });

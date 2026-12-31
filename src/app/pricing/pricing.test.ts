@@ -23,7 +23,6 @@ vi.mock("convex/react", () => ({
   useQuery: () => undefined,
   useAction: () => async () => ({ checkoutUrl: null }),
 }));
-vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ isLoaded: true, isSignedIn: false }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/pricing" }));
 vi.mock("@/components/shell/theme-toggle", () => ({ ThemeToggle: () => null }));
 
@@ -65,13 +64,20 @@ describe("/pricing model", () => {
       expect(c.monthly.price).toBe(formatUsd(PRICING[c.tier].monthlyCents));
       expect(c.annual.price).toBe(formatUsd(PRICING[c.tier].annualCents));
     }
-    expect(cards.find((c) => c.tier === "max")?.unlimitedStudios).toBe(true);
+    // No card sells unlimited studios: multi-studio is not open to customers.
+    for (const c of cards) expect(c.unlimitedStudios, c.tier).toBe(false);
   });
 
   it("the comparison table has the 14 groups and only built features", async () => {
     const { comparisonGroups } = await import("./model");
     const groups = comparisonGroups();
-    for (const g of EXISTING_GROUPS) expect(groups.map((x) => x.id)).toContain(g.id);
+    // Every group with a built row is shown; a group with none (the multi-studio
+    // group, since nothing in it is open to customers) is dropped.
+    for (const g of EXISTING_GROUPS) {
+      if (g.items.some((x) => x.built)) expect(groups.map((x) => x.id)).toContain(g.id);
+      else expect(groups.map((x) => x.id)).not.toContain(g.id);
+    }
+    expect(groups.map((x) => x.id)).not.toContain("agency");
     const builtCount = FEATURE_GROUPS.flatMap((g) => g.items).filter((x) => x.built).length;
     expect(groups.reduce((n, g) => n + g.rows.length, 0)).toBe(builtCount);
     const unbuilt = FEATURE_GROUPS.flatMap((g) => g.items).filter((x) => !x.built);
@@ -108,7 +114,8 @@ describe("/pricing model", () => {
     expect(text).toMatch(/own Stripe account/i);
     expect(text).toMatch(/no booking commission/i);
     expect(text).toMatch(/no per-seat fees/i);
-    expect(text).toMatch(/unlimited studios at one flat price/i);
+    expect(text).toMatch(/every plan, Max included, covers one studio/i);
+    expect(text).not.toMatch(/unlimited studios|one flat price/i);
     expect(text).toMatch(/beta/i);
     expect(text).toContain(formatUsd(PRICING.max.monthlyCents));
   });
@@ -191,9 +198,30 @@ describe("/pricing page", () => {
     expect(JSON.stringify(blocks)).not.toMatch(/\bcrm\b/i);
   });
 
+  it("FAQPage JSON-LD repeats the visible FAQ word for word", async () => {
+    const { faqs } = await import("./model");
+    const html = await renderPage();
+    const faq = jsonLdBlocks(html).find((b) => b["@type"] === "FAQPage") as {
+      mainEntity: { "@type": string; name: string; acceptedAnswer: { "@type": string; text: string } }[];
+    };
+    const shown = faqs();
+    expect(faq.mainEntity.map((q) => [q.name, q.acceptedAnswer.text])).toEqual(shown.map((f) => [f.q, f.a]));
+    const text = visibleText(html);
+    for (const q of faq.mainEntity) {
+      expect(text).toContain(q.name);
+      expect(text).toContain(q.acceptedAnswer.text);
+    }
+    const org = jsonLdBlocks(html).find((b) => b["@type"] === "Organization");
+    expect(org?.["@id"]).toBe("https://studiopulse.tech/#organization");
+  });
+
   it("has keywords, a canonical and a social card", async () => {
     const { metadata } = await import("./page");
-    expect(metadata.keywords).toContain("recording studio management software");
+    expect(metadata.keywords).toContain("Pulse OS studio operating system");
+    expect(metadata.keywords).not.toContain("recording studio management software");
+    expect(String(metadata.title)).toContain("Pulse OS and the Pulse app");
+    expect(String(metadata.description)).toContain("Founding offer: 14-day free trial, then 50% off your first 3 months");
+    expect(String(metadata.description)).toMatch(/Founding offer:/);
     expect(metadata.alternates?.canonical).toBe("/pricing");
     expect(String(metadata.description)).toContain(formatUsd(PRICING.core.monthlyCents));
     const og = readFileSync(join(__dirname, "opengraph-image.tsx"), "utf8");
@@ -208,6 +236,71 @@ describe("/pricing page", () => {
     expect(read("src/components/marketing/hero.tsx")).toContain('href="/pricing"');
     expect(read("src/components/marketing/pricing.tsx")).toContain('href="/pricing"');
     expect(read("src/app/page.tsx")).toContain("SITE_KEYWORDS");
+  });
+});
+
+describe("naming, trial and founding-offer copy", () => {
+  it("names Pulse OS and the Pulse app, and uses founding offer language", async () => {
+    const { faqs, trialAnswer, planCards } = await import("./model");
+    const questions = faqs();
+    expect(questions.some((f) => f.q === "Is there a founding offer?")).toBe(true);
+    expect(questions.some((f) => f.q === "Is there a launch offer?")).toBe(false);
+    const offer = questions.find((f) => f.q === "Is there a founding offer?");
+    expect(offer?.a).toMatch(/founding offer/i);
+    expect(offer?.a).toContain("50% off");
+    expect(offer?.a).toMatch(/the founding offer applies to monthly billing only/);
+    expect(offer?.a).not.toMatch(/launch offer/);
+    for (const c of planCards()) {
+      if (c.launchOffer) {
+        expect(c.launchOffer.startsWith("Founding offer:")).toBe(true);
+        expect(c.launchOffer).not.toMatch(/Launch offer/);
+      }
+    }
+    const trial = trialAnswer();
+    expect(trial).toMatch(/^Yes, 14 days on every plan\./);
+    expect(trial).toContain("A card is required to start a free trial.");
+    expect(trial).not.toMatch(/The beta is the only exception/);
+    expect(questions.some((f) => f.q === "What happens to my beta access?")).toBe(true);
+  });
+
+  it("forbids retired product names in visitor-visible marketing copy", () => {
+    const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+    const files = [
+      "src/app/layout.tsx",
+      "src/app/manifest.ts",
+      "src/app/pricing/page.tsx",
+      "src/app/pricing/model.ts",
+      "src/app/mobile/page.tsx",
+      "src/app/sign-up/[[...sign-up]]/page.tsx",
+      "src/app/preview/page.tsx",
+      "src/lib/llms.ts",
+      "src/components/marketing/hero.tsx",
+      "src/components/marketing/features.tsx",
+      "src/components/marketing/pricing.tsx",
+      "src/components/marketing/pricing-tiers.ts",
+      "src/components/marketing/structured-data.ts",
+      "src/components/marketing/mobile-app.tsx",
+      "src/components/marketing/download-block.tsx",
+      "src/components/marketing/studio-mockup.tsx",
+      "src/components/marketing/footer.tsx",
+      "src/components/marketing/subscribe-button.tsx",
+    ];
+    const banned = /Recording Studio Management Software|recording studio management software/;
+    const hits: string[] = [];
+    for (const f of files) {
+      read(f)
+        .split("\n")
+        .forEach((line, i) => {
+          if (banned.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`);
+          if (/\bCRM\b/.test(line)) hits.push(`${f}:${i + 1}: ${line.trim()}`);
+          // "My Studio Pulse" may remain only as the App Store listing name
+          // (schema name / badge alt) until Lawrence confirms a change.
+          if (/My Studio Pulse/.test(line) && !/name:\s*"My Studio Pulse"/.test(line) && !/\balt=/.test(line)) {
+            hits.push(`${f}:${i + 1}: ${line.trim()}`);
+          }
+        });
+    }
+    expect(hits).toEqual([]);
   });
 });
 
@@ -283,5 +376,72 @@ describe("no old plan names in marketing and sales copy", () => {
     for (const s of ["your studio", "Studios cannot see each other", "iPhone 17 Pro on a wooden stand"]) {
       expect(OLD_PLAN_COPY.some((re) => re.test(s)), s).toBe(false);
     }
+  });
+});
+
+/* Owner decision 2026-11-12: Max is not sold on unlimited studios, one flat
+   price for every studio, or its own web address, anywhere a customer reads.
+   Rendered surfaces are checked as rendered; the in-app lists and pages that
+   need a session are checked as source. */
+describe("Max is not sold on many studios or a web address", () => {
+  const MAX_CLAIMS = [
+    /unlimited studios/i,
+    /one flat price/i,
+    /every studio you run/i,
+    /switch between studios/i,
+    /shared across (all your|every) studio/i,
+    /web address/i,
+    /custom domain/i,
+  ];
+  const clean = (label: string, text: string) => {
+    for (const re of MAX_CLAIMS) expect(text, `${label} matches ${re}`).not.toMatch(re);
+  };
+  const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+
+  it("not on the rendered /pricing page or its meta description", async () => {
+    const html = await renderPage();
+    clean("/pricing", visibleText(html));
+    const { metadata } = await import("./page");
+    clean("meta description", String(metadata.description));
+  });
+
+  it("not in the plan cards, FAQ, access table or app list", async () => {
+    const { planCards, faqs } = await import("./model");
+    const { accessRows } = await import("@/components/marketing/plan-facts");
+    clean("cards", JSON.stringify(planCards()));
+    clean("faq", JSON.stringify(faqs()));
+    const studios = accessRows().find((r) => r.label === "Studios")!;
+    for (const t of TIERS) expect(studios.values[t], t).toBe("One");
+    clean("access", JSON.stringify(accessRows()));
+    clean("app", JSON.stringify(PULSE_APP_CAPABILITIES));
+  });
+
+  it("not in llms.txt", async () => {
+    const { llmsTxt, llmsFullTxt } = await import("@/lib/llms");
+    clean("llms.txt", llmsTxt());
+    clean("llms-full.txt", llmsFullTxt());
+  });
+
+  it("not in the in-app upgrade lists, /mypulse, the beta-ending email or site metadata", async () => {
+    const { PLAN_TIERS } = await import("@/components/settings/types");
+    clean("PLAN_TIERS", JSON.stringify(PLAN_TIERS));
+    expect(JSON.stringify(PLAN_TIERS)).not.toMatch(/split sheets/i);
+    const panel = read("src/components/settings/pricing-panel.tsx");
+    const bullets = panel.slice(panel.indexOf("function tierBullets"), panel.indexOf("function tierPrice"));
+    clean("pricing-panel tierBullets", bullets);
+    expect(bullets).not.toMatch(/split sheets|a\.studios/i);
+    clean("/mypulse", read("src/app/mypulse/page.tsx"));
+    const { betaEndingHtml } = await import("@convex/lib/emailTemplates/betaEnding");
+    clean("beta ending email", betaEndingHtml({ studioName: "B", daysLeft: 3, endsOnLabel: "Oct 1", chooseUrl: "https://x" }));
+    const { SOFTWARE_DESCRIPTION, SITE_KEYWORDS } = await import("@/components/marketing/structured-data");
+    clean("structured data", `${SOFTWARE_DESCRIPTION} ${SITE_KEYWORDS.join(" ")}`);
+    expect(SITE_KEYWORDS).not.toContain("multi-studio management");
+  });
+
+  it("the agency branding screen does not say a custom domain comes with the plan", () => {
+    const page = read("src/app/agency/branding/page.tsx");
+    expect(page).not.toMatch(/custom domain comes with/i);
+    expect(page).not.toMatch(/Available on the Agency tier/);
+    expect(page).toMatch(/not available yet/);
   });
 });

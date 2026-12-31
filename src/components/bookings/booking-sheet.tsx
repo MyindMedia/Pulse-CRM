@@ -54,6 +54,7 @@ import { PaymentPanel } from "./payment-panel";
 import { PendingChangeBanner } from "./pending-change-banner";
 import { ChangedInGoogleBadge } from "@/components/calendar/changed-in-google-badge";
 import { proposalNotice } from "@/lib/change-proposal";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { EntityLink } from "@/components/shell/entity-link";
 
 function Row({
@@ -131,6 +132,7 @@ export function BookingSheet({
       ? (engineers?.find((e) => e._id === booking.engineerId)?.photoUrl ?? null)
       : null;
 
+  const { canSeeClientMoney } = useCapabilities();
   const setStatus = useMutation(api.sessions.setStatus);
   const [busy, setBusy] = useState(false);
   // Status changes that deserve a beat of confirmation - one stray tap
@@ -266,15 +268,19 @@ export function BookingSheet({
 
                 </div>
                 <div className="min-w-0 space-y-5">
-                  <PaymentPanel
-                    sessionId={booking._id}
-                    rateCents={booking.rateCents}
-                    depositCents={booking.depositCents}
-                    amountPaidCents={booking.amountPaidCents}
-                    cancelled={booking.status === "cancelled"}
-                  />
+                  {canSeeClientMoney && (
+                    <>
+                    <PaymentPanel
+                      sessionId={booking._id}
+                      rateCents={booking.rateCents}
+                      depositCents={booking.depositCents}
+                      amountPaidCents={booking.amountPaidCents}
+                      cancelled={booking.status === "cancelled"}
+                    />
 
-                  <SessionInvoicesPanel sessionId={booking._id} />
+                    <SessionInvoicesPanel sessionId={booking._id} />
+                    </>
+                  )}
 
                   <SessionHistoryPanel sessionId={booking._id} />
 

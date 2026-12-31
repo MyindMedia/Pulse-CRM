@@ -3,6 +3,8 @@
 Status: draft, waiting for owner approval. Write-ups only; no code has been changed.
 Source: `docs/feature-truth/FIX-PLAN.md` section B5-high-risk and `audit-2026-11-12.json` (branch `chore/feature-truth-audit`). The 16 audit items are grouped into 11 write-ups, each checked against `develop` on 2026-11-12. Each folder has `rd.md` (the requirement) and `eval.md` (the checks).
 
+**Update 2026-12-31:** since this file was first written, `develop` gained its own copies of four of these write-ups, with eval results recorded: `truth-split-signatures` (status: built on `fix/high-split-signatures`), `truth-assistant-auto-send`, `truth-plan-gates` and `truth-discount-codes` (their headers still say draft, but their check tables hold PASS results). The `develop` copies are the current ones. Check each one's `eval.md` for where it stands before acting on the rows below.
+
 Ranked by harm to real customers today, most harmful first.
 
 | # | Write-up | Who is hurt | Can it be happening now? | Fix size | Interim step (no money logic) | Owner decides |

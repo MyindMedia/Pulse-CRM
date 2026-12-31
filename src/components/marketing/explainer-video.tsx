@@ -76,7 +76,7 @@ export function ExplainerVideo() {
           </h2>
           <p className="font-grotesk mt-5 text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-mist/80">
             Follow one booking from a 1:12 AM request to a paid balance: reminders, check-in,
-            session notes, split sheets and payroll, with nobody chasing anything.
+            session notes, split sheets and staff hours for payroll, with nobody chasing anything.
           </p>
         </Reveal>
 

@@ -42,14 +42,25 @@ async function bootUserId(): Promise<string | null> {
   }
 }
 
+/* Font preloads (spec 01). Every family below is attached to <html>, and Next
+   preloads each one on every page. On the signed-out marketing pages that was
+   nine high-priority woff2 files (~210 KB) racing the hero image for
+   bandwidth. Only the faces the first screen needs keep their preload: Inter
+   (body) and Anton (the hero headline). The rest set `preload: false`: they
+   are still declared and still load, with display swap, the moment something
+   on the page actually uses them, so the app shell (Archivo, JetBrains Mono,
+   IBM Plex Mono) and the below-fold marquee (Instrument Serif) are unchanged
+   apart from no longer being fetched ahead of time on pages that never use
+   them. */
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap" });
+const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap", preload: false });
 // Archivo (400 to 800) is the hardware UI face; see src/app/hardware.css.
 const archivo = Archivo({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-archivo",
   display: "swap",
+  preload: false,
 });
 const instrumentSerif = Instrument_Serif({
   subsets: ["latin"],
@@ -57,11 +68,13 @@ const instrumentSerif = Instrument_Serif({
   style: "italic",
   variable: "--font-instrument-serif",
   display: "swap",
+  preload: false,
 });
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-plus-jakarta",
   display: "swap",
+  preload: false,
 });
 // Chrome redesign: Anton = monolithic display face (ABC Gravity substitute),
 // IBM Plex Mono = system metadata voice.
@@ -71,19 +84,20 @@ const ibmPlexMono = IBM_Plex_Mono({
   weight: ["400", "500", "600"],
   variable: "--font-ibm-plex-mono",
   display: "swap",
+  preload: false,
 });
 
 const SITE_URL = "https://studiopulse.tech";
-const SITE_TITLE = "Pulse: Recording Studio Management Software";
+const SITE_TITLE = "Pulse OS and the Pulse app for recording studios";
 // What a shared link says. The page <title> stays keyword-shaped for search;
 // the social card leads with the category line instead, and every shared link
 // resolves to studiopulse.tech.
-const SHARE_TITLE = "Pulse. The studio operating system.";
+const SHARE_TITLE = "Pulse OS and the Pulse app. The studio operating system.";
 // The entry price is derived, so a search result can never quote a number the
 // pricing section stopped charging. It sat at "$49/mo" for months after the
 // ladder moved.
 const SITE_DESCRIPTION =
-  "Recording studio management software with a built-in AI manager: online booking with deposits to your own Stripe (keep 100%), staff scheduling, inventory tracking, song splits and rights, and invoicing, all in one place. " +
+  "Pulse OS is the studio operating system for recording and music studios, with the Pulse app for iPhone. Online booking with deposits to your own Stripe (Pulse takes no cut), staff scheduling, inventory, song splits and rights, and invoicing, all in one place. Founding offer: " +
   `${fromPriceLabel()}.`;
 
 export const metadata: Metadata = {
@@ -93,14 +107,14 @@ export const metadata: Metadata = {
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
-  applicationName: "Pulse",
+  applicationName: "Pulse OS",
   // Installable-to-home-screen support on iOS (Next auto-links app/manifest.ts).
-  appleWebApp: { capable: true, title: "Pulse", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Pulse OS", statusBarStyle: "black-translucent" },
   icons: { apple: "/apple-touch-icon.png" },
   authors: [{ name: "Pulse" }],
   openGraph: {
     type: "website",
-    siteName: "Pulse",
+    siteName: "Pulse OS",
     url: SITE_URL,
     title: SHARE_TITLE,
     description: SITE_DESCRIPTION,
@@ -116,12 +130,10 @@ export const viewport: Viewport = {
   themeColor: "#08080a",
   width: "device-width",
   initialScale: 1,
-  // One locked size on mobile: no pinch/double-tap zoom, no input-focus
-  // auto-zoom - the app always renders at device width like a native screen.
-  // (Safari-the-browser can still accessibility-override pinch; the installed
-  // PWA honors the lock fully. touch-action in globals.css kills double-tap.)
-  maximumScale: 1,
-  userScalable: false,
+  // Pinch-zoom stays on (WCAG 1.4.4): no maximumScale / userScalable lock.
+  // touch-action: manipulation in globals.css still removes the double-tap
+  // delay; pinch is unaffected. globals.css keeps text fields at 16px on iOS
+  // so focusing one does not auto-zoom.
   // Draw edge-to-edge in standalone/notched iOS; safe-area insets are handled
   // where it matters (the mobile tab bar pads env(safe-area-inset-bottom)).
   viewportFit: "cover",
@@ -152,6 +164,23 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           isolate` is a common one - and React then reports a mismatch for
           markup this app never rendered. */}
       <body className="min-h-full antialiased" suppressHydrationWarning>
+        {/* Marketing meta font, deferred (spec 01: <=2 high-priority fonts).
+            IBM Plex Mono (chrome-meta / font-meta, used by the nav and hero
+            labels) is not preloaded, but the browser still fetched its two
+            latin faces at VeryHigh priority during first paint. On the
+            public marketing pages, --font-meta starts as the monospace
+            fallback. After load, in idle time, the script fetches those two
+            faces with fetch priority "low" and registers them with FontFace,
+            then data-meta-font="plex" switches the labels over.
+            App, booking and auth routes are untouched, and without JS the
+            attribute is never set, so Plex loads as before. Keep the path list in
+            step with isMarketingPath in src/lib/marketing-routes.ts (#218). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){try{var p=location.pathname;if(p.length>1&&p.charAt(p.length-1)==='/')p=p.slice(0,-1);var ex=['/','/pricing','/mobile','/support','/privacy','/terms','/vs'];if(ex.indexOf(p)<0&&p!=='/studios'&&p.indexOf('/studios/')!==0)return;var d=document.documentElement;d.setAttribute('data-meta-font','defer');var done=function(){d.setAttribute('data-meta-font','plex');};var go=function(){if(!window.FontFace||!window.fetch){done();return;}var jobs=[];for(var i=0;i<document.styleSheets.length;i++){var ss=document.styleSheets[i],rules;try{rules=ss.cssRules;}catch(e){continue;}for(var j=0;j<rules.length;j++){var r=rules[j];if(!r.style||r.type!==5||r.style.getPropertyValue('font-family').replace(/[\"']/g,'')!=='IBM Plex Mono')continue;var w=r.style.getPropertyValue('font-weight');if(w!=='400'&&w!=='500')continue;var ur=r.style.getPropertyValue('unicode-range');if(ur&&ur.indexOf('U+0-FF')<0)continue;var src=r.style.getPropertyValue('src'),u=/url\\(([\"']?)([^\"')]+)\\1\\)/.exec(src);if(!u)continue;(function(href,weight,range){jobs.push(fetch(new URL(href,ss.href||location.href).href,{priority:'low'}).then(function(res){return res.arrayBuffer();}).then(function(buf){var desc={weight:weight,style:'normal',display:'swap'};if(range)desc.unicodeRange=range;var ff=new FontFace('IBM Plex Mono',buf,desc);document.fonts.add(ff);return ff.load();}));})(u[2],w,ur);}}if(!jobs.length){done();return;}Promise.all(jobs).then(done,done);};var arm=function(){var t=function(){setTimeout(go,1500);};if(window.requestIdleCallback)requestIdleCallback(t,{timeout:4000});else t();};if(document.readyState==='complete')arm();else window.addEventListener('load',arm,{once:true});}catch(e){document.documentElement.setAttribute('data-meta-font','plex');}})();"
+          }}
+        />
         {/* No-flash theme: set data-theme before paint. Dark is the default;
             only a saved choice ("light"/"dark") overrides it. The toggle updates
             it at runtime. */}

@@ -59,7 +59,7 @@ const PUBLIC_NAME: Record<string, string> = {
   "Their own web address": "Your own web address",
   "Fake data for a pitch": "Sample data for a demo",
   // The count changes every release; the public line states the fact only.
-  "955 automatic checks": "Automatic checks on money, privacy and plans",
+  "Thousands of automatic checks": "Automatic checks on money, privacy and plans",
 };
 
 const PUBLIC_GROUP_TITLE: Record<string, string> = {
@@ -79,7 +79,7 @@ export type PlanCard = {
   access: readonly string[];
   monthly: { price: string; cents: number };
   annual: { price: string; cents: number; saves: string; monthsFree: number };
-  /** Launch offer line for monthly billing, or null when closed. */
+  /** Founding offer line for monthly billing, or null when closed. */
   launchOffer: string | null;
   unlimitedStudios: boolean;
   highlight: boolean;
@@ -104,7 +104,7 @@ export function planCards(): PlanCard[] {
         monthsFree: ANNUAL_MONTHS_FREE,
       },
       launchOffer: earlyAdopterApplies(t, "month")
-        ? `Launch offer: ${formatUsd(earlyAdopterPriceCents(t))} a month for your first ${EARLY_ADOPTER_MONTHS} months on monthly billing.`
+        ? `Founding offer: ${OFFER_PHRASE}. ${formatUsd(earlyAdopterPriceCents(t))} a month for your first ${EARLY_ADOPTER_MONTHS} months on monthly billing, then ${formatUsd(p.monthlyCents)} a month.`
         : null,
       unlimitedStudios: p.unlimitedStudios,
       highlight: p.highlight,
@@ -152,6 +152,11 @@ export function appTiers(): AppTier[] {
   }));
 }
 
+/** The one offer sentence, used wherever pricing copy describes the
+ *  founding offer. The trial and the discount stack (owner, 2026-12-16). */
+import { OFFER_PHRASE } from "@/components/marketing/pricing-tiers";
+export { OFFER_PHRASE };
+
 export type Faq = { q: string; a: string };
 
 export function faqs(): Faq[] {
@@ -178,8 +183,8 @@ export function faqs(): Faq[] {
       a: `No. There are no per-seat fees. Plans are priced by features, and each one includes team logins (${staff}) plus unlimited guest passes at no extra cost.`,
     },
     {
-      q: "How does Max work with more than one studio?",
-      a: `Max includes unlimited studios at one flat price of ${formatUsd(max.monthlyCents)} a month, or ${formatUsd(max.annualCents)} a year. There is no per-studio charge, allowances are shared across all your studios, and each studio only ever sees its own records.`,
+      q: "Can I run more than one studio on one plan?",
+      a: `Not yet. Every plan, Max included, covers one studio. Max is ${formatUsd(max.monthlyCents)} a month, or ${formatUsd(max.annualCents)} a year. Running several studios from one screen is not open to customers yet.`,
     },
     {
       q: "Is there a free trial?",
@@ -192,8 +197,8 @@ export function faqs(): Faq[] {
   ];
   if (TIERS.some((t) => earlyAdopterApplies(t, "month"))) {
     out.push({
-      q: "Is there a launch offer?",
-      a: `Yes. Monthly plans are ${EARLY_ADOPTER_DISCOUNT_PCT}% off for your first ${EARLY_ADOPTER_MONTHS} months, then the regular monthly price. Yearly billing already includes ${ANNUAL_MONTHS_FREE} months free, so the launch offer applies to monthly billing only.`,
+      q: "Is there a founding offer?",
+      a: `Yes. The founding offer stacks with the trial: ${OFFER_PHRASE}, then the regular monthly price. A card is required to start the trial. Yearly billing already includes ${ANNUAL_MONTHS_FREE} months free, so the founding offer applies to monthly billing only.`,
     });
   }
   if (R2_PER_ORG_LIVE) {
@@ -206,9 +211,12 @@ export function faqs(): Faq[] {
 export function trialAnswer(): string {
   const rule = `${TRIAL_TERMS.cardRequired} ${TRIAL_TERMS.autoRenew} ${TRIAL_TERMS.cancel}`;
   if (PLATFORM_TRIAL_DAYS > 0) {
-    return `Yes, ${PLATFORM_TRIAL_DAYS} days on every plan. ${rule} The beta is the only exception: free for ${BETA_TERM_DAYS} days with no card, and payment is required after.`;
+    const offer = TIERS.some((x) => earlyAdopterApplies(x, "month"))
+      ? ` After the trial, the founding offer applies on monthly plans: ${EARLY_ADOPTER_DISCOUNT_PCT}% off your first ${EARLY_ADOPTER_MONTHS} months, then the regular monthly price.`
+      : "";
+    return `Yes, ${PLATFORM_TRIAL_DAYS} days on every plan. ${rule}${offer}`;
   }
-  return `Plans bill from the day you subscribe, so there is nothing to convert. Wherever a trial is offered, the same rule holds: ${rule} The beta is the only exception: free for ${BETA_TERM_DAYS} days with no card, and payment is required after.`;
+  return `Plans bill from the day you subscribe, so there is nothing to convert. Wherever a trial is offered, the same rule holds: ${rule}`;
 }
 
 /** "Growth includes everything in Core. Max includes everything in Growth." */

@@ -1,11 +1,13 @@
-import { query, QueryCtx, MutationCtx } from "./_generated/server";
-import { mutation } from "./functions";
+import { QueryCtx, MutationCtx } from "./_generated/server";
+import { stampContact, stampBookedContactOnCompletion } from "./lib/agentAutoSend";
+import { mutation, query } from "./functions";
 import { fireRules } from "./agentRules";
 import { queuePayoutForSession } from "./payouts";
 import { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { resolveViewer } from "./lib/access";
+import { scrubWalkInSessionChildren, scrubWalkInSessions } from "./lib/visitorContacts";
 import {
   assertNoBufferConflict,
   recomputeRoomStatus,
@@ -17,6 +19,7 @@ import {
 } from "./lib/gearRental";
 import { money, redactMoney, redactEach } from "./lib/money";
 import { notify } from "./lib/notify";
+import { isSmsOptedOut } from "./lib/smsOptOut";
 import { stageChecklistsFor, dropPreChecklistFor } from "./checklists";
 import { ensureSessionShift } from "./shifts";
 import { proposeWaitlistFill } from "./waitlist";
@@ -54,6 +57,9 @@ async function hydrate(ctx: QueryCtx, s: Doc<"sessions">) {
     s.roomId ? ctx.db.get(s.roomId) : null,
     s.engineerId ? ctx.db.get(s.engineerId) : null,
   ]);
+  // Walk-in contacts are removed by the callers (scrubWalkInSessions): the
+  // walk-in's name stays; the booked contact and any email or phone in the
+  // session's free text leave for a caller without visitors.read (#221 M2).
   return {
     ...s,
     artistName: artist?.name ?? "Unknown",
@@ -72,7 +78,7 @@ export const list = query({
       : await ctx.db.query("sessions").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
     const hydrated = await Promise.all(rows.map((r) => hydrate(ctx, r)));
     // Rates, deposits and balances stay with whoever may see money (lib/money.ts).
-    return redactEach("sessions", hydrated.sort((a, b) => a.startTime - b.startTime), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, hydrated.sort((a, b) => a.startTime - b.startTime)), await currentMoneySight(ctx));
   },
 });
 
@@ -84,7 +90,7 @@ export const inRange = query({
       .query("sessions")
       .withIndex("by_org_start", (q) => q.eq("orgId", orgId).gte("startTime", from).lte("startTime", to))
       .collect();
-    return redactEach("sessions", await Promise.all(rows.map((r) => hydrate(ctx, r))), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, await Promise.all(rows.map((r) => hydrate(ctx, r)))), await currentMoneySight(ctx));
   },
 });
 
@@ -100,7 +106,7 @@ export const upcoming = query({
       // push a live booking or a pending request out of view.
       .filter((q) => q.and(q.neq(q.field("status"), "cancelled"), q.neq(q.field("status"), "no_show")))
       .take(limit ?? 8);
-    return redactEach("sessions", await Promise.all(rows.map((r) => hydrate(ctx, r))), await currentMoneySight(ctx));
+    return redactEach("sessions", await scrubWalkInSessions(ctx, await Promise.all(rows.map((r) => hydrate(ctx, r)))), await currentMoneySight(ctx));
   },
 });
 
@@ -111,7 +117,10 @@ export const get = query({
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) return null;
     const log = await ctx.db.query("engineeringLogs").withIndex("by_session", (q) => q.eq("sessionId", id)).first();
-    return { ...redactMoney("sessions", await hydrate(ctx, s), await currentMoneySight(ctx)), engineeringLog: log };
+    const [row] = await scrubWalkInSessions(ctx, [await hydrate(ctx, s)]);
+    // The recall sheet's notes are free text on the same booking.
+    const engineeringLog = log ? (await scrubWalkInSessionChildren(ctx, s, [log], ["notes"]))[0] : log;
+    return { ...redactMoney("sessions", row, await currentMoneySight(ctx)), engineeringLog };
   },
 });
 
@@ -231,6 +240,7 @@ export const create = mutation({
         type: "artist",
         email: normalizeEmail(args.clientEmail) || undefined,
         phone: args.clientPhone?.trim() || undefined,
+        contactOnFile: stampContact(undefined, { email: args.clientEmail, phone: args.clientPhone }, Date.now()),
         genres: [],
         tags: [],
         status: "lead",
@@ -603,17 +613,10 @@ async function assessNoShowShield(
   }
 
   if (additionalCents > 0) {
-    // The shield always ships fully functional through invoices: bill the fee,
-    // log the recovery, and notify the client.
+    // The shield always ships fully functional through invoices: bill the fee
+    // and notify the client. The fee counts as won back when the invoice is
+    // paid, not now (lib/recoveryOnPaid.ts), so unpaid fees are never claimed.
     const invoiceId = await createCancellationFeeInvoice(ctx, s, additionalCents, label);
-    await ctx.runMutation(internal.recovery.record, {
-      orgId: s.orgId,
-      kind: feeKind,
-      amountCents: additionalCents,
-      sessionId: s._id,
-      invoiceId: invoiceId ?? undefined,
-      note: `${s.title} - ${label}`,
-    });
 
     // Best-effort auto-charge when a card is on file for this client on the
     // studio's connected Stripe account. Off-session charge runs in an action;
@@ -646,9 +649,14 @@ async function assessNoShowShield(
         subject: `${nice} - ${s.title}`,
         body: `Hi ${artist.name},\n\nPer our booking policy, a ${label} of ${money(
           fee,
-        )} applies to your ${status === "no_show" ? "missed" : "late-cancelled"} session "${s.title}".${depositLine} We have sent an invoice for the ${money(
-          additionalCents,
-        )} balance. Reply here with any questions - we would love to get you rebooked.`,
+        )} applies to your ${status === "no_show" ? "missed" : "late-cancelled"} session "${s.title}".${depositLine} ${
+          // The fee invoice is a draft until the studio sends it, so do not
+          // say it was sent. Promise a card charge only when one was
+          // scheduled above (same condition).
+          canAutoCharge && invoiceId
+            ? `The ${money(additionalCents)} balance will be charged to your card on file.`
+            : `The studio will send you an invoice for the ${money(additionalCents)} balance.`
+        } Reply here with any questions - we would love to get you rebooked.`,
         kind: `session.${feeKind}`,
         sessionId: s._id,
       });
@@ -759,6 +767,9 @@ export async function applyStatus(
         lastContactAt: Date.now(),
         status: artist?.status === "lead" ? "active" : artist?.status,
       });
+      // A completed booking puts the contact it was made with on file for
+      // the assistant (lib/agentAutoSend.ts).
+      await stampBookedContactOnCompletion(ctx, s);
       const invoiceId = await createCompletionInvoice(ctx, s);
       // The engineer's cut, worked out now while the numbers are in front of
       // us rather than in someone's head at the end of the month. Queues only;
@@ -784,7 +795,7 @@ export async function applyStatus(
       });
       await ctx.db.insert("activity", {
         orgId, kind: "session.completed",
-        summary: `${s.title} completed${invoiceId ? " - balance invoiced automatically" : " - paid in full, nothing left to invoice"}`,
+        summary: `${s.title} completed${invoiceId ? " - balance invoice drafted, send it from Invoices" : " - paid in full, nothing left to invoice"}`,
         entityType: "session", entityId: id, accent: "positive",
       });
     }
@@ -902,6 +913,16 @@ export async function applyReschedule(
   return { rateCents: newRate, startTime, endTime };
 }
 
+/** A mutation's answer without the figure, for a caller who may not see client
+ *  money. The write still happened; only the number is withheld. */
+async function floorView<T extends { rateCents?: number; addOnTotalCents?: number }>(ctx: MutationCtx, result: T): Promise<T> {
+  if ((await currentMoneySight(ctx)).money) return result;
+  const rest = { ...result };
+  delete rest.rateCents;
+  delete rest.addOnTotalCents;
+  return rest;
+}
+
 /** Move a session to a new window (drag-to-reschedule / manual edit). Gated
  *  `sessions.edit`; conflict-checked; recomputes the by-duration rate. */
 export const reschedule = mutation({
@@ -909,7 +930,7 @@ export const reschedule = mutation({
   handler: async (
     ctx,
     { id, startTime, endTime },
-  ): Promise<DirectOr<{ rateCents: number; startTime: number; endTime: number }>> => {
+  ): Promise<DirectOr<{ rateCents?: number; startTime: number; endTime: number }>> => {
     const orgId = await currentOrgWithCapability(ctx, "sessions.edit");
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) throw new Error("Not found");
@@ -918,7 +939,7 @@ export const reschedule = mutation({
       if (endTime <= startTime) throw new Error("The session must end after it starts.");
       return proposeChange(ctx, { orgId, session: s, actor: proposer, proposed: { startTime, endTime } });
     }
-    return applyReschedule(ctx, orgId, s, startTime, endTime);
+    return floorView(ctx, await applyReschedule(ctx, orgId, s, startTime, endTime));
   },
 });
 
@@ -930,7 +951,7 @@ export const extend = mutation({
   handler: async (
     ctx,
     { id, addMinutes },
-  ): Promise<DirectOr<{ rateCents: number; startTime: number; endTime: number }>> => {
+  ): Promise<DirectOr<{ rateCents?: number; startTime: number; endTime: number }>> => {
     const orgId = await currentOrgWithCapability(ctx, "sessions.edit");
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) throw new Error("Not found");
@@ -942,7 +963,7 @@ export const extend = mutation({
       if (endTime <= s.startTime) throw new Error("The session must end after it starts.");
       return proposeChange(ctx, { orgId, session: s, actor: proposer, proposed: { endTime } });
     }
-    return applyReschedule(ctx, orgId, s, s.startTime, endTime);
+    return floorView(ctx, await applyReschedule(ctx, orgId, s, s.startTime, endTime));
   },
 });
 
@@ -953,6 +974,7 @@ export const gearOptions = query({
   args: { id: v.id("sessions") },
   handler: async (ctx, { id }) => {
     const orgId = await currentOrg(ctx);
+    const sight = await currentMoneySight(ctx);
     const s = await ctx.db.get(id);
     if (!s || s.orgId !== orgId) return [];
     const around = await ctx.db
@@ -974,7 +996,8 @@ export const gearOptions = query({
           id: e._id,
           name: e.name,
           category: e.category,
-          priceCents: e.rentalPriceCents ?? 0,
+          // A rental price is client money (invoices.read); the floor sees the gear, not the price.
+          ...(sight.money ? { priceCents: e.rentalPriceCents ?? 0 } : {}),
           alreadyOn: already.has(e._id),
           available: !already.has(e._id) && gearAvailable(e, booked),
         };
@@ -1027,7 +1050,7 @@ export const addGear = mutation({
       entityId: id,
       accent: "info",
     });
-    return { rateCents: s.rateCents + priceCents, addOnTotalCents: addOnsTotalCents(addOns) };
+    return floorView(ctx, { rateCents: s.rateCents + priceCents, addOnTotalCents: addOnsTotalCents(addOns) });
   },
 });
 
@@ -1119,6 +1142,11 @@ export const sendPayLinkSms = mutation({
     if (!s || s.orgId !== orgId) throw new Error("Not found");
     const artist = await ctx.db.get(s.artistId);
     if (!artist?.phone) throw new Error("No phone number on file for this client.");
+    // notify() would skip a STOP number silently; say so instead of letting
+    // staff believe the client has the link.
+    if (await isSmsOptedOut(ctx, artist.phone)) {
+      throw new ConvexError("This client replied STOP to texts. Copy or email the pay link instead.");
+    }
     const org = await ctx.db
       .query("orgs")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
@@ -1167,8 +1195,11 @@ export const myEngineerRequests = query({
         x.endTime >= now &&
         x.status !== "cancelled",
     );
+    // A walk-in's email or phone typed into the title leaves for a caller
+    // without visitors.read (#221).
+    const shown = await scrubWalkInSessions(ctx, rows, ["title"]);
     return await Promise.all(
-      rows
+      shown
         .sort((a, b) => a.startTime - b.startTime)
         .map(async (x) => {
           const [artist, room] = await Promise.all([
@@ -1189,9 +1220,11 @@ export const myEngineerRequests = query({
   },
 });
 
-/** The requested engineer accepts or declines. Accepting finalizes the
- *  booking (session -> confirmed + auto-shift); declining clears the
- *  assignment so managers can restaff (session stays tentative). */
+/** The requested engineer accepts or declines. Accepting books the shift and
+ *  finalizes the booking (session -> confirmed), except an unpaid public hold:
+ *  there the deposit is what confirms it (payments.settlePayment), so the
+ *  session stays tentative. Declining clears the assignment so managers can
+ *  restaff (session stays tentative). */
 export const respondToEngineerRequest = mutation({
   args: { sessionId: v.id("sessions"), accept: v.boolean() },
   handler: async (ctx, { sessionId, accept }) => {
@@ -1207,6 +1240,7 @@ export const respondToEngineerRequest = mutation({
     }
     const me = await ctx.db.get(viewer.memberId);
     const name = me?.name ?? "Engineer";
+    let finalized = false;
     if (accept && session.requestStatus === "pending") {
       // A booking request: the engineer can take it, but only an owner or
       // manager confirms the booking (bookingRequests.approve books the shift).
@@ -1221,9 +1255,16 @@ export const respondToEngineerRequest = mutation({
         accent: "gold",
       });
     } else if (accept) {
+      // An unpaid public hold is confirmed by its deposit, not by the engineer.
+      // Money must actually have come in: a short-notice 0% hold has
+      // depositCents 0 and owes the full price, so 0 >= 0 is not "paid".
+      const paidCents = session.amountPaidCents ?? 0;
+      const depositPaid =
+        session.depositPaid || (paidCents > 0 && paidCents >= session.depositCents);
+      finalized = session.source !== "public_booking" || depositPaid;
       await ctx.db.patch(sessionId, {
         engineerRequestStatus: "confirmed",
-        status: "confirmed",
+        ...(finalized ? { status: "confirmed" as const } : {}),
       });
       await ensureSessionShift(ctx, {
         _id: sessionId,
@@ -1236,11 +1277,13 @@ export const respondToEngineerRequest = mutation({
       await ctx.db.insert("activity", {
         orgId: session.orgId,
         kind: "engineer.confirmed",
-        summary: `${name} confirmed ${session.title} - booking finalized`,
+        summary: finalized
+          ? `${name} confirmed ${session.title} - booking finalized`
+          : `${name} can take ${session.title} - booking still waiting on the deposit`,
         actorName: name,
         entityType: "session",
         entityId: sessionId,
-        accent: "positive",
+        accent: finalized ? "positive" : "gold",
       });
     } else {
       await ctx.db.patch(sessionId, {
@@ -1257,7 +1300,7 @@ export const respondToEngineerRequest = mutation({
         accent: "critical",
       });
     }
-    return { ok: true };
+    return { ok: true, finalized };
   },
 });
 
@@ -1298,7 +1341,6 @@ export const overrideEngineerConfirmation = mutation({
     return { ok: true };
   },
 });
-
 
 /** The signed-in team member, or undefined for the demo / system viewer or an
  *  agency user without a seat. Used to stamp who created a booking. */

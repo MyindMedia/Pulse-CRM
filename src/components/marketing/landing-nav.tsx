@@ -5,10 +5,10 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import { useUser } from "@clerk/nextjs";
 import { PulseLogo } from "@/components/brand/pulse-logo";
 import { ThemeToggle } from "@/components/shell/theme-toggle";
 import { cn } from "@/lib/utils";
+import { hasClerkSessionHint } from "@/lib/marketing-routes";
 
 /* Section links point at the homepage. On "/" they stay bare hashes so the
    smooth-scroll handler keeps them; on any other marketing page (/pricing)
@@ -27,8 +27,8 @@ function useLinks() {
   );
 }
 
-// Clerk is only mounted when configured; in demo mode there is no provider, so
-// the useUser hook would throw. Gate the auth-aware nav behind this flag.
+// Clerk is not mounted on marketing pages, so the nav cannot call useUser. It
+// reads Clerk's __client_uat cookie instead, and only when Clerk is configured.
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 const ghostCls =
@@ -46,18 +46,42 @@ function LoggedOutCtas() {
   );
 }
 
-/** Auth-aware nav CTAs. Signed-in visitors get "Go to dashboard"; everyone else
- *  (including while Clerk is still loading) sees Log in / Get started. */
-function AuthCtas() {
-  const { isLoaded, isSignedIn } = useUser();
-  if (isLoaded && isSignedIn) {
-    return <Link href="/dashboard" className={goldCls}>Go to dashboard</Link>;
-  }
-  return <LoggedOutCtas />;
+/* No-flash signed-in nav. The server render cannot know the visitor's session
+   (marketing HTML is shared), and React only reads the cookie after
+   hydration, so a signed-in visitor briefly saw "Log in" on first paint.
+   Both CTA sets are rendered instead, and this script runs as the nav is
+   parsed, before the browser paints it: it sets data-clerk-session="in" on
+   <html> when Clerk's __client_uat hint says signed in, and CSS shows the
+   matching set. Clerk itself is still not loaded on marketing pages.
+   Keep the cookie test in step with hasClerkSessionHint(). */
+const SESSION_HINT_SCRIPT =
+  "(function(){try{var c=document.cookie,re=/(?:^|;\\s*)__client_uat(?:_[^=;]+)?=(\\d+)/g,m,s=false;while((m=re.exec(c))){if(Number(m[1])>0)s=true;}if(s)document.documentElement.setAttribute('data-clerk-session','in');else document.documentElement.removeAttribute('data-clerk-session');}catch(e){}})();";
+
+function SessionCtas() {
+  const onHome = usePathname() === "/";
+  // Keep the hint current after client-side navigation (e.g. sign-out then
+  // back to the homepage), since the inline script only runs on a full load.
+  React.useEffect(() => {
+    const root = document.documentElement;
+    if (hasClerkSessionHint(document.cookie)) root.setAttribute("data-clerk-session", "in");
+    else root.removeAttribute("data-clerk-session");
+  }, []);
+  return (
+    <>
+      <script dangerouslySetInnerHTML={{ __html: SESSION_HINT_SCRIPT }} />
+      <span className="nav-cta-out">
+        <Link href="/sign-in" className={ghostCls}>Log in</Link>
+        <Link href={onHome ? "#contact" : "/#contact"} className={goldCls}>Get started</Link>
+      </span>
+      <span className="nav-cta-in">
+        <Link href="/dashboard" className={goldCls}>Go to dashboard</Link>
+      </span>
+    </>
+  );
 }
 
 function Ctas() {
-  return CLERK_ENABLED ? <AuthCtas /> : <LoggedOutCtas />;
+  return CLERK_ENABLED ? <SessionCtas /> : <LoggedOutCtas />;
 }
 
 export function LandingNav() {

@@ -1,5 +1,5 @@
-import { query, type QueryCtx, type MutationCtx } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { type QueryCtx, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query } from "./functions";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { resolveViewer } from "./lib/access";

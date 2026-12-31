@@ -80,7 +80,7 @@ export function buildSubscriptionCheckoutParams(args: {
   metadata: Record<string, string>;
   successUrl: string;
   cancelUrl: string;
-  discounts?: { coupon: string }[];
+  discounts?: ({ coupon: string } | { promotion_code: string })[];
   customFields?: CheckoutCustomField[];
 }): SessionCreateParams {
   return {
@@ -326,4 +326,124 @@ export function isGrandfatheredCardFreeTrial(
     Boolean(plan) &&
     !isBetaPlan(plan)
   );
+}
+
+/* Founding offer (owner decision, 2026-12-16): the 14-day free trial and the
+   50% off the first 3 months stack. The discount is one coupon (or promotion
+   code) that Lawrence creates in the Stripe dashboard; its id is read from
+   STRIPE_FOUNDING_COUPON_ID. Checkout never creates a coupon itself. When the
+   variable is unset the checkout still opens, with the trial and no discount. */
+export const FOUNDING_COUPON_ENV = "STRIPE_FOUNDING_COUPON_ID";
+
+export type CheckoutDiscount = { coupon: string } | { promotion_code: string };
+
+/** The discount entries for a founding-offer checkout, or undefined when no
+ *  id is configured. A `promo_` id is a promotion code; anything else is a
+ *  coupon id. */
+export function foundingDiscounts(id: string | undefined | null): CheckoutDiscount[] | undefined {
+  const v = (id ?? "").trim();
+  if (!v) return undefined;
+  return v.startsWith("promo_") ? [{ promotion_code: v }] : [{ coupon: v }];
+}
+
+/** The Stripe reads needed to tell a coupon id from a customer-facing code. */
+export type FoundingLookupStripe = {
+  coupons: { retrieve: (id: string) => Promise<{ id: string; valid?: boolean }> };
+  promotionCodes: {
+    list: (params: { code: string; active: boolean; limit: number }) => Promise<{ data: { id: string }[] }>;
+  };
+};
+
+// Resolved ids, per configured value, for the life of this server instance.
+const foundingCache = new Map<string, CheckoutDiscount[] | null>();
+
+/** Test helper: forget resolved founding offer ids. */
+export function clearFoundingDiscountCache(): void {
+  foundingCache.clear();
+}
+
+function isMissing(err: unknown): boolean {
+  const e = err as { code?: string; statusCode?: number } | null;
+  return Boolean(e && (e.code === "resource_missing" || e.statusCode === 404));
+}
+
+/** Resolve STRIPE_FOUNDING_COUPON_ID to checkout discounts.
+ *  - `promo_...`: a promotion code id, used as is.
+ *  - a coupon id (Stripe's generated id or a custom one): used as a coupon.
+ *  - anything else, e.g. a customer-facing code such as FOUNDING50: looked up
+ *    with promotionCodes.list({ code, active: true }) and used as that
+ *    promotion code.
+ *  Returns undefined when nothing is configured or nothing matches; the
+ *  caller then opens checkout with the trial and no discount. Results are
+ *  cached. A transient Stripe error is not cached and also returns undefined,
+ *  so checkout never fails because of the discount lookup. */
+export async function resolveFoundingDiscounts(
+  stripe: FoundingLookupStripe,
+  id: string | undefined | null,
+): Promise<CheckoutDiscount[] | undefined> {
+  const v = (id ?? "").trim();
+  if (!v) return undefined;
+  if (v.startsWith("promo_")) return [{ promotion_code: v }];
+  const cached = foundingCache.get(v);
+  if (cached !== undefined) return cached ?? undefined;
+
+  try {
+    const coupon = await stripe.coupons.retrieve(v);
+    if (coupon && coupon.valid !== false) {
+      const d: CheckoutDiscount[] = [{ coupon: coupon.id }];
+      foundingCache.set(v, d);
+      return d;
+    }
+    // Coupon exists but is no longer valid: try it as a code below.
+  } catch (err) {
+    if (!isMissing(err)) {
+      console.warn(`${FOUNDING_COUPON_ENV}: could not check the coupon id (${String((err as Error)?.message ?? err)}). Opening checkout with the trial and no discount.`);
+      return undefined;
+    }
+  }
+
+  try {
+    const list = await stripe.promotionCodes.list({ code: v, active: true, limit: 1 });
+    const promo = list.data[0];
+    if (promo) {
+      const d: CheckoutDiscount[] = [{ promotion_code: promo.id }];
+      foundingCache.set(v, d);
+      return d;
+    }
+    foundingCache.set(v, null);
+    console.warn(`${FOUNDING_COUPON_ENV} is neither a coupon id nor an active promotion code. Opening checkout with the trial and no discount.`);
+    return undefined;
+  } catch (err) {
+    console.warn(`${FOUNDING_COUPON_ENV}: promotion code lookup failed (${String((err as Error)?.message ?? err)}). Opening checkout with the trial and no discount.`);
+    return undefined;
+  }
+}
+
+/** True when a Stripe error is about the discount itself (coupon or promotion
+ *  code invalid, expired, used up, or gone), not about the rest of the
+ *  checkout. Only these errors trigger the retry without the discount.
+ *
+ *  Decided from Stripe's structured fields only, never from free text:
+ *  - `param` names the discount: `discounts`, `discounts[0][coupon]`,
+ *    `discounts[0][promotion_code]`, `coupon` or `promotion_code`
+ *    (e.g. `resource_missing` for a deleted coupon), or
+ *  - `code` is a coupon / promotion code error, such as `coupon_expired`.
+ *  An unrelated error whose message happens to mention a discount or coupon
+ *  is not treated as a discount error. */
+export function isDiscountError(err: unknown): boolean {
+  const e = err as {
+    param?: unknown;
+    code?: unknown;
+    raw?: { param?: unknown; code?: unknown } | null;
+  } | null;
+  if (!e || typeof e !== "object") return false;
+  const param = typeof e.param === "string" ? e.param : typeof e.raw?.param === "string" ? e.raw.param : "";
+  const code = typeof e.code === "string" ? e.code : typeof e.raw?.code === "string" ? e.raw.code : "";
+  if (/^(discounts?|coupon|promotion_code)(\[|$|\.)/.test(param)) return true;
+  return /^(coupon|promotion_code)(_|$)/.test(code);
+}
+
+/** Forget the cached founding offer id, e.g. after Stripe rejected it. */
+export function forgetFoundingDiscount(id: string | undefined | null): void {
+  foundingCache.delete((id ?? "").trim());
 }

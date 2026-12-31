@@ -1,10 +1,11 @@
-import { action, internalAction, internalQuery } from "./_generated/server";
-import { internalMutation } from "./functions";
+import { internalAction, internalQuery } from "./_generated/server";
+import { action, internalMutation } from "./functions";
 import { v, ConvexError } from "convex/values";
 import { internal } from "./_generated/api";
 import { stripeClient } from "./lib/stripe";
 import { currentOrg } from "./lib/tenant";
 import { requireCapability } from "./lib/access";
+import { recordRecoveryOnPaid } from "./lib/recoveryOnPaid";
 
 /* ============================================================
    Card on file - the No-Show Shield's auto-charge path.
@@ -161,6 +162,8 @@ export const _markFeePaid = internalMutation({
     const inv = await ctx.db.get(invoiceId);
     if (!inv || inv.status === "paid" || inv.status === "void") return;
     await ctx.db.patch(invoiceId, { status: "paid", paidAt: Date.now(), paymentMethod: "card" });
+    // Won-back money: the fee is counted now that it is collected. Reporting only.
+    await recordRecoveryOnPaid(ctx, inv, "card");
     await ctx.db.insert("activity", {
       orgId: inv.orgId,
       kind: "invoice.paid",

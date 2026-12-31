@@ -8,20 +8,29 @@
    re-running an already-executed action is a no-op.
    ============================================================ */
 import { v } from "convex/values";
-import { query, internalQuery, internalAction } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { internalQuery, internalAction } from "./_generated/server";
+import { internalMutation, mutation, query } from "./functions";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { invoicePayUrl } from "./lib/links";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { currentOrg, currentActor } from "./lib/tenant";
+import { resolveViewer } from "./lib/access";
+import {
+  canSeeWalkInContacts,
+  scrubWalkInText,
+  walkInArtistsOf,
+  walkInForRecipient,
+} from "./lib/visitorContacts";
 import { requireCapability } from "./lib/access";
-import { sendEmail } from "./lib/email";
+import { sendEmail, studioReplyTo } from "./lib/email";
 import { studioEmailHtml } from "./lib/emailTemplates/layout";
 import { recordApprovalLearning, recordDismissLearning } from "./predictions";
 import { approvePost } from "./marketing/posts";
+import { declineWaitingPromo } from "./promos";
 import { deliverGapDeal } from "./gapDeals";
 import { isAccountingType } from "./lib/agentScope";
+import { roomBusyIntervals, sessionHoldsSlot } from "./lib/roomBusy";
 import {
   approveAccountingAction,
   dismissAccountingAction,
@@ -58,10 +67,33 @@ export const list = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(500)).filter((r) => seesMoney || !isAccountingType(r.type));
-    return rows
+    const shown = rows
       .filter((r) => r.status === "proposed" || (r.status === "snoozed" && (r.snoozeUntil ?? 0) <= now))
       .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || b.createdAt - a.createdAt)
       .slice(0, limit ?? 30);
+    // Proposed emails carry the recipient (`to`) and may quote it. A caller
+    // without visitors.read does not get a walk-in's email or phone (#221 M2).
+    const caps = (await resolveViewer(ctx)).capabilities as ReadonlySet<string>;
+    if (canSeeWalkInContacts(caps)) return shown;
+    const walkIns = await walkInArtistsOf(ctx, orgId);
+    if (walkIns.length === 0) return shown;
+    const ids = new Set(walkIns.map((a) => a._id as string));
+    return shown.map((r) => {
+      let title = r.title;
+      for (const w of walkIns) title = scrubWalkInText(title, w);
+      const payload = r.payload;
+      if (payload.kind !== "email") return title === r.title ? r : { ...r, title };
+      const linked = r.entityType === "artist" && !!r.entityId && ids.has(r.entityId);
+      const toWalkIn = linked || walkInForRecipient(walkIns, payload.to) !== null;
+      let subject = payload.subject, body = payload.body;
+      for (const w of walkIns) {
+        subject = scrubWalkInText(subject, w);
+        body = scrubWalkInText(body, w);
+      }
+      const next = { ...payload, subject, body };
+      if (toWalkIn) delete next.to;
+      return { ...r, title, payload: next };
+    });
   },
 });
 
@@ -89,7 +121,7 @@ export const getInternal = internalQuery({
     const action = await ctx.db.get(id);
     if (!action) return null;
     const org = await ctx.db.query("orgs").withIndex("by_org", (q) => q.eq("orgId", action.orgId)).first();
-    return { ...action, orgName: org?.name ?? "Your studio" };
+    return { ...action, orgName: org?.name ?? "Your studio", replyTo: studioReplyTo(org) };
   },
 });
 
@@ -391,6 +423,11 @@ export const dismiss = mutation({
     if (isAccountingType(action.type)) return await dismissAccountingAction(ctx, id);
     const actor = await currentActor(ctx);
     await ctx.db.patch(id, { status: "dismissed", decidedAt: Date.now(), decidedBy: actor });
+    // Declining a suggested promo post declines its promo too: it stays off.
+    if (action.payload.kind === "social_post") {
+      const post = await ctx.db.get(action.payload.postId);
+      if (post?.promoId && post.orgId === action.orgId) await declineWaitingPromo(ctx, action.orgId, post.promoId);
+    }
     await bumpTrust(ctx, action.orgId, action.type, "dismissed");
     await recordDismissLearning(ctx, action);
   },
@@ -408,12 +445,62 @@ export const snooze = mutation({
   },
 });
 
+/** Internal: why an approved waitlist offer email should NOT go out now, or
+ * null when it still should. Between proposal and approval the client may
+ * have been texted about the same slot (smsFlows waitlist sweep), someone may
+ * have claimed it, or it may have been rebooked; an email offering it then
+ * would be wrong. */
+export const waitlistOfferBlocker = internalQuery({
+  args: { id: v.id("opsActions") },
+  handler: async (ctx, { id }): Promise<string | null> => {
+    const action = await ctx.db.get(id);
+    if (!action || action.payload.kind !== "email" || !action.payload.waitlistEntryId) return null;
+    const entry = await ctx.db.get(action.payload.waitlistEntryId);
+    if (!entry || entry.orgId !== action.orgId) return "waitlist entry is gone";
+    if (entry.status !== "waiting" && entry.status !== "notified") {
+      return `waitlist entry is ${entry.status}`;
+    }
+    const sessionId = action.entityId ? ctx.db.normalizeId("sessions", action.entityId) : null;
+    const session = sessionId ? await ctx.db.get(sessionId) : null;
+    if (!session || session.orgId !== action.orgId) return "the slot no longer exists";
+    if (session.startTime < Date.now()) return "the slot has already started";
+    if (sessionHoldsSlot(session)) return "the session is back on the calendar";
+    const prompts = await ctx.db
+      .query("smsPrompts")
+      .withIndex("by_session", (q) => q.eq("sessionId", session._id))
+      .take(100);
+    const claims = prompts.filter((p) => p.kind === "waitlist_claim");
+    if (claims.some((p) => p.status === "answered")) return "the slot was already claimed by text";
+    if (claims.some((p) => p.artistId === entry.artistId)) return "the client was already offered this slot by text";
+    if (session.roomId) {
+      const busy = await roomBusyIntervals(ctx, {
+        orgId: action.orgId,
+        roomId: session.roomId,
+        from: session.startTime,
+        to: session.endTime,
+        excludeSessionId: session._id,
+      });
+      if (busy.some((b) => b.kind === "session")) return "the slot was booked by someone else";
+    }
+    return null;
+  },
+});
+
 /** Internal: execute an approved action. Idempotent; fully audited. */
 export const execute = internalAction({
   args: { id: v.id("opsActions") },
   handler: async (ctx, { id }) => {
     const action = await ctx.runQuery(internal.opsActions.getInternal, { id });
     if (!action || action.status === "executed") return;
+    // A waitlist offer whose slot was claimed, texted or rebooked meanwhile is
+    // closed as noted instead of sending a stale "slot just opened" email.
+    if (action.payload.kind === "email" && action.payload.waitlistEntryId) {
+      const blocker = await ctx.runQuery(internal.opsActions.waitlistOfferBlocker, { id });
+      if (blocker) {
+        await ctx.runMutation(internal.opsActions.finalize, { id, skippedReason: blocker });
+        return;
+      }
+    }
     let emailStatus: "sent" | "failed" | "simulated" | undefined;
     if (action.payload.kind === "email" && action.payload.to) {
       emailStatus = await sendEmail({
@@ -421,6 +508,8 @@ export const execute = internalAction({
         subject: action.payload.subject,
         // Branded studio-framed layout (escapes + linkifies internally).
         html: studioEmailHtml({ studioName: action.orgName, bodyText: action.payload.body }),
+        // "Reply to this email and we will lock it in" must reach the studio.
+        replyTo: action.replyTo,
       });
     }
     await ctx.runMutation(internal.opsActions.finalize, { id, emailStatus });
@@ -432,14 +521,19 @@ export const finalize = internalMutation({
   args: {
     id: v.id("opsActions"),
     emailStatus: v.optional(v.union(v.literal("sent"), v.literal("failed"), v.literal("simulated"))),
+    // Set when execute chose not to send (see waitlistOfferBlocker).
+    skippedReason: v.optional(v.string()),
   },
-  handler: async (ctx, { id, emailStatus }) => {
+  handler: async (ctx, { id, emailStatus, skippedReason }) => {
     const action = await ctx.db.get(id);
     if (!action || action.status === "executed") return;
 
     let result = "noted";
     const p = action.payload;
-    if (p.kind === "email") {
+    if (skippedReason) {
+      // Nothing was sent: no notifications row, no entry change.
+      result = `noted: not sent, ${skippedReason}`;
+    } else if (p.kind === "email") {
       await ctx.db.insert("notifications", {
         orgId: action.orgId,
         channel: "email",
@@ -465,6 +559,14 @@ export const finalize = internalMutation({
             status: emailStatus ?? "simulated",
             sentBy: action.decidedBy ?? "Autopilot",
           });
+        }
+      }
+      // A waitlist offer: only now has the client been told, so only now is
+      // their entry "notified" (waitlist.proposeWaitlistFill leaves it waiting).
+      if (p.waitlistEntryId && emailStatus !== "failed") {
+        const entry = await ctx.db.get(p.waitlistEntryId);
+        if (entry && entry.orgId === action.orgId && (entry.status === "waiting" || entry.status === "notified")) {
+          await ctx.db.patch(entry._id, { status: "notified", lastNotifiedAt: Date.now() });
         }
       }
       result = `email ${emailStatus ?? "simulated"} to ${p.to ?? "n/a"}`;
@@ -495,7 +597,7 @@ export const finalize = internalMutation({
     await ctx.db.insert("activity", {
       orgId: action.orgId,
       kind: `ops.${action.type}`,
-      summary: `Autopilot: ${action.title}`,
+      summary: skippedReason ? `Not sent (${skippedReason}): ${action.title}` : `Autopilot: ${action.title}`,
       actorName: action.decidedBy ?? "Autopilot",
       entityType: action.entityType,
       entityId: action.entityId,

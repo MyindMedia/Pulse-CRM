@@ -1,6 +1,7 @@
 import { internalMutation } from "./functions";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
 
 /* ============================================================
    Demo "rich clients" fill. Makes the sales-demo studio look lived in:
@@ -41,7 +42,7 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const TAG = "demo_rich";
 
-type DbCtx = { db: any };
+type DbCtx = { db: MutationCtx["db"] };
 
 function rng(seed: number) {
   let s = seed >>> 0 || 1;
@@ -107,16 +108,16 @@ const WAITLIST: { note: string; priority: "standard" | "high"; status: "waiting"
 /* ── Helpers ─────────────────────────────────────────────── */
 
 async function orgBasics(ctx: DbCtx, orgId: string) {
-  const rooms: Doc<"rooms">[] = await ctx.db.query("rooms").withIndex("by_org", (q: any) => q.eq("orgId", orgId)).collect();
-  const artists: Doc<"artists">[] = await ctx.db.query("artists").withIndex("by_org", (q: any) => q.eq("orgId", orgId)).collect();
-  const members: Doc<"members">[] = await ctx.db.query("members").withIndex("by_org", (q: any) => q.eq("orgId", orgId)).collect();
+  const rooms: Doc<"rooms">[] = await ctx.db.query("rooms").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+  const artists: Doc<"artists">[] = await ctx.db.query("artists").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
+  const members: Doc<"members">[] = await ctx.db.query("members").withIndex("by_org", (q) => q.eq("orgId", orgId)).collect();
   return { rooms, artists, members };
 }
 
 async function pastSessions(ctx: DbCtx, orgId: string, now: number, days: number) {
   const rows: Doc<"sessions">[] = await ctx.db
     .query("sessions")
-    .withIndex("by_org_start", (q: any) => q.eq("orgId", orgId).gte("startTime", now - days * DAY).lte("startTime", now))
+    .withIndex("by_org_start", (q) => q.eq("orgId", orgId).gte("startTime", now - days * DAY).lte("startTime", now))
     .collect();
   return rows.filter((s) => s.status === "completed").sort((a, b) => b.startTime - a.startTime);
 }

@@ -5,7 +5,7 @@ import {
   earlyAdopterApplies,
   earlyAdopterPriceCents,
 } from "@convex/lib/plans";
-import { formatUsd } from "@convex/lib/pricing";
+import { PRICING, formatUsd } from "@convex/lib/pricing";
 import { marketingTiers, fromPriceLabel } from "./pricing-tiers";
 
 /* The public price tiles were hand-typed for months and every field drifted.
@@ -45,10 +45,17 @@ describe("the public price tiles", () => {
     for (const t of tiers) {
       if (t.introBadge) {
         expect(t.stepUp).toContain(money(PLAN_LIMITS[t.tier].priceCents));
+        expect(t.introBadge.startsWith("Founding offer:")).toBe(true);
       } else {
         expect(t.stepUp).toBeNull();
         expect(t.price).toBe(money(PLAN_LIMITS[t.tier].priceCents));
       }
+    }
+  });
+
+  it("carries the config's unlimitedStudios flag, so the Max line is not dropped", () => {
+    for (const t of tiers) {
+      expect(t.unlimitedStudios).toBe(PRICING[t.tier].unlimitedStudios);
     }
   });
 
@@ -61,9 +68,17 @@ describe("the public price tiles", () => {
   });
 });
 
-describe("the entry price in metadata", () => {
-  it("matches the cheapest tile, so a search result cannot quote a dead price", () => {
+describe("the entry offer in metadata and share cards", () => {
+  it("names the stacked founding offer while it is open, and the cheapest price otherwise", () => {
     const cheapest = marketingTiers()[0];
-    expect(fromPriceLabel()).toBe(`From ${cheapest.price}/mo`);
+    if (cheapest.stepUp) {
+      expect(fromPriceLabel()).toBe("14-day free trial, then 50% off your first 3 months");
+    } else {
+      expect(fromPriceLabel()).toBe(`From ${cheapest.price}/mo`);
+    }
+  });
+
+  it("never advertises the discount without the trial", () => {
+    expect(fromPriceLabel()).not.toMatch(/for \d+ months, then \$/);
   });
 });

@@ -1,6 +1,6 @@
-import { action, internalAction, internalQuery } from "./_generated/server";
+import { internalAction, internalQuery } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
-import { mutation, internalMutation } from "./functions";
+import { action, internalMutation, mutation } from "./functions";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { requireCapability } from "./lib/access";

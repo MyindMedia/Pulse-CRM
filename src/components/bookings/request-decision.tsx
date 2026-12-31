@@ -48,7 +48,7 @@ export function RequestDecision({
   /** Inbox card layout: no heading copy. */
   compact?: boolean;
 }) {
-  const { can, loaded } = useCapabilities();
+  const { can, loaded, canSeeClientMoney } = useCapabilities();
   const approve = useMutation(api.bookingRequests.approve);
   const decline = useMutation(api.bookingRequests.decline);
   const [busy, setBusy] = React.useState(false);
@@ -82,7 +82,9 @@ export function RequestDecision({
       const res = await decline({ sessionId, reason: reason.trim() || undefined });
       toast.success(
         res.refundNeededCents > 0
-          ? `Declined. Refund the ${money(res.refundNeededCents)} payment by hand in Stripe.`
+          ? canSeeClientMoney
+            ? `Declined. Refund the ${money(res.refundNeededCents)} payment by hand in Stripe.`
+            : "Declined. The client had paid: ask an owner to refund it by hand in Stripe."
           : "Declined. The client got an email and a text.",
       );
       setDeclining(false);
@@ -120,7 +122,7 @@ export function RequestDecision({
             rows={2}
             maxLength={500}
           />
-          {paid > 0 && (
+          {canSeeClientMoney && paid > 0 && (
             <p className="flex items-start gap-1.5 text-xs text-critical">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               The client paid {money(paid)}. Declining does not refund it: refund it by hand in Stripe.
