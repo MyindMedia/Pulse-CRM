@@ -15,11 +15,14 @@ import { money } from "./lib/money";
 
 const kindV = v.union(v.literal("deposit"), v.literal("balance"), v.literal("full"));
 
-/** Every payment recorded against a session, oldest first. Public - the
-    session id is the capability; payments belong to it regardless of org. */
+/** Every payment recorded against a session, oldest first. Money: invoices.read.
+ *  The session must belong to the caller's studio; a session id alone is not enough. */
 export const forSession = query({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, { sessionId }) => {
+    const orgId = await currentOrgWithCapability(ctx, "invoices.read");
+    const session = await ctx.db.get(sessionId);
+    if (!session || session.orgId !== orgId) return [];
     const rows = await ctx.db
       .query("payments")
       .withIndex("by_session", (q) => q.eq("sessionId", sessionId))

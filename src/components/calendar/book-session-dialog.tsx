@@ -30,6 +30,7 @@ import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/feedback";
 import { cn } from "@/lib/utils";
 import { money, duration } from "@/lib/format";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { serviceLabel, titleCase } from "@/lib/labels";
 import {
   SESSION_SERVICE_TYPES,
@@ -82,6 +83,9 @@ export function BookSessionDialog({
   /** Seed the dialog from a prior session (one-tap rebook). */
   prefillFrom?: SessionPrefill;
 }) {
+  // Rate and deposit are client money (spec 03). Without it the fields are not
+  // shown and not sent; the server prices the booking from the room.
+  const { canSeeClientMoney } = useCapabilities();
   const rooms = useQuery(api.rooms.bookable);
   const engineers = useQuery(api.members.engineers);
   const create = useMutation(api.sessions.create);
@@ -224,7 +228,7 @@ export function BookSessionDialog({
     client.name.trim() !== "",
     serviceType !== "" && (serviceType !== "custom" || customService.trim() !== ""),
     date !== "" && time !== "" && durationMins > 0 && selectedSlotOk,
-    title.trim().length > 0 && rateCents > 0 && depositCents <= rateCents,
+    title.trim().length > 0 && (!canSeeClientMoney || (rateCents > 0 && depositCents <= rateCents)),
   ];
 
   /* What Jev is asked about when the engineer is picked (step 2). The time
@@ -270,8 +274,9 @@ export function BookSessionDialog({
         engineerId: engineerId ? (engineerId as Id<"members">) : undefined,
         startTime,
         endTime,
-        rateCents,
-        depositCents: depositCents > 0 ? depositCents : undefined,
+        ...(canSeeClientMoney
+          ? { rateCents, depositCents: depositCents > 0 ? depositCents : undefined }
+          : {}),
       });
       toast.success("Session booked - held as tentative");
       // The engineer may already be on another session then: booked anyway,
@@ -571,35 +576,39 @@ export function BookSessionDialog({
                 />
               </Field>
 
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Rate (USD)" htmlFor="sess-rate">
-                  <Input
-                    id="sess-rate"
-                    inputMode="decimal"
-                    value={rate}
-                    onChange={(e) => setRate(e.target.value.replace(/[^0-9.]/g, ""))}
-                    placeholder="600"
-                  />
-                </Field>
-                <Field
-                  label="Deposit (USD)"
-                  htmlFor="sess-deposit"
-                  hint="Optional - cannot exceed the rate."
-                >
-                  <Input
-                    id="sess-deposit"
-                    inputMode="decimal"
-                    value={deposit}
-                    onChange={(e) => setDeposit(e.target.value.replace(/[^0-9.]/g, ""))}
-                    placeholder="150"
-                  />
-                </Field>
-              </div>
+              {canSeeClientMoney && (
+                <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Rate (USD)" htmlFor="sess-rate">
+                    <Input
+                      id="sess-rate"
+                      inputMode="decimal"
+                      value={rate}
+                      onChange={(e) => setRate(e.target.value.replace(/[^0-9.]/g, ""))}
+                      placeholder="600"
+                    />
+                  </Field>
+                  <Field
+                    label="Deposit (USD)"
+                    htmlFor="sess-deposit"
+                    hint="Optional - cannot exceed the rate."
+                  >
+                    <Input
+                      id="sess-deposit"
+                      inputMode="decimal"
+                      value={deposit}
+                      onChange={(e) => setDeposit(e.target.value.replace(/[^0-9.]/g, ""))}
+                      placeholder="150"
+                    />
+                  </Field>
+                </div>
 
-              {depositCents > rateCents && rateCents > 0 && (
-                <p className="text-[0.6875rem] text-critical">
-                  The deposit cannot be larger than the session rate.
-                </p>
+                {depositCents > rateCents && rateCents > 0 && (
+                  <p className="text-[0.6875rem] text-critical">
+                    The deposit cannot be larger than the session rate.
+                  </p>
+                )}
+                </>
               )}
 
               {/* Booking summary */}
@@ -618,7 +627,7 @@ export function BookSessionDialog({
                   )}
                   <Badge tone="neutral">{duration(0, durationMins * 60_000)}</Badge>
                 </div>
-                {rateCents > 0 && (
+                {canSeeClientMoney && rateCents > 0 && (
                   <p className="font-meta text-xs text-steel">
                     Rate {money(rateCents)}
                     {depositCents > 0 ? ` · deposit ${money(depositCents)}` : ""}

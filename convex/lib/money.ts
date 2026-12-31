@@ -147,3 +147,50 @@ export function redactEach<T extends object>(
   if (sight.money && sight.books) return rows;
   return rows.map((row) => redactMoney(table, row, sight, mode));
 }
+
+/* ------------------------------------------------------------------ */
+/* Activity and message text                                           */
+/* ------------------------------------------------------------------ */
+
+/* The activity log and the message log are prose, written once with the
+ * figures in them ("$150 deposit payment cleared", "rate now $400"). A
+ * field list cannot reach inside a sentence, so these are filtered on the way
+ * out for anyone without `invoices.read`:
+ *   1. a row of a money kind is dropped (a payment, an invoice, a fee, a comp);
+ *   2. the two floor actions that append a figure to an otherwise floor-only
+ *      line ("extended by 30 min - rate now $400", "Neve added (+$50)") lose
+ *      just the figure;
+ *   3. any row that still prints a dollar amount is dropped. A dropped row is
+ *      better than a leaked figure; nothing reads these rows as data. */
+const MONEY_ACTIVITY_KIND = /^(payment|invoice|package|payout|license|royalty|expense|pricing|opportunity\.converted|booking\.forfeited|session\.comp|session\.package|session\.[a-z_]+\.fee|session\.no_show|settings\.managers_money|ops\.)/;
+const DOLLARS = /[$£€]\s?\d/;
+const RATE_SUFFIX = / - rate now [^\s]+/;
+const ADDON_SUFFIX = / \(\+[^)]*\)/;
+
+/** True when this prose carries a dollar figure. */
+export function mentionsMoney(...text: Array<string | undefined | null>): boolean {
+  return text.some((t) => !!t && DOLLARS.test(t));
+}
+
+/** Activity rows without the money this caller may not see. Same rows back for
+ *  someone who holds `invoices.read`. */
+export function redactActivity<T extends { kind: string; summary: string }>(rows: T[], sight: MoneySight): T[] {
+  if (sight.money) return rows;
+  const out: T[] = [];
+  for (const row of rows) {
+    if (MONEY_ACTIVITY_KIND.test(row.kind)) continue;
+    const summary = row.summary.replace(RATE_SUFFIX, "").replace(ADDON_SUFFIX, "");
+    if (mentionsMoney(summary)) continue;
+    out.push(summary === row.summary ? row : { ...row, summary });
+  }
+  return out;
+}
+
+/** Notification (sent message) rows without money: payment and balance mail
+ *  and anything that prints a figure. */
+export function redactMessages<T extends { kind?: string; subject?: string; body?: string }>(rows: T[], sight: MoneySight): T[] {
+  if (sight.money) return rows;
+  return rows.filter(
+    (r) => !(r.kind && /^(payment|invoice|balance|deposit|package|session\.paylink|booking\.deposit)/.test(r.kind)) && !mentionsMoney(r.subject, r.body),
+  );
+}

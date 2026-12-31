@@ -15,7 +15,7 @@ import { RequestDecision } from "./request-decision";
    nothing when there is nothing waiting (a studio with the switches off
    never sees it). */
 export function BookingRequestsSection() {
-  const { can, loaded } = useCapabilities();
+  const { can, loaded, canSeeClientMoney } = useCapabilities();
   const mayDecide = loaded && can("schedule.manage");
   const rows = useQuery(api.bookingRequests.pending, mayDecide ? {} : "skip");
   if (!mayDecide || !rows || rows.length === 0) return null;
@@ -55,7 +55,7 @@ export function BookingRequestsSection() {
                   {longDate(r.startTime)} · {timeOfDay(r.startTime)} - {timeOfDay(r.endTime)}
                 </p>
               </div>
-              {r.rateCents !== undefined && (
+              {canSeeClientMoney && r.rateCents !== undefined && (
                 <span className="shrink-0 font-meta text-sm text-bone">{money(r.rateCents)}</span>
               )}
             </div>

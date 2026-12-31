@@ -2,7 +2,7 @@ import { query, MutationCtx } from "./_generated/server";
 import { mutation } from "./functions";
 import { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { currentOrgWithCapability } from "./lib/tenant";
+import { currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
 import { recomputeRoomStatus } from "./lib/roomStatus";
 import { sameEmail } from "./lib/emailKey";
 import { gatedFeatureOn, requireGatedFeature } from "./lib/planGates";
@@ -427,15 +427,18 @@ export const directory = query({
     // lifetime counters (sessionCount / lifetimeValueCents), incremented by
     // the session-completion path, so no sweep over sessions is needed.
     const entries = [...byEmail.values()];
+    const money = (await currentMoneySight(ctx)).money;
     await Promise.all(
       entries.map(async (entry) => {
         if (!entry.artistId) return;
         const artist = await ctx.db.get(entry.artistId);
         if (!artist || artist.orgId !== orgId) return;
         entry.lifetimeBookings = artist.sessionCount ?? 0;
-        entry.lifetimeSpendCents = artist.lifetimeValueCents ?? 0;
+        if (money) entry.lifetimeSpendCents = artist.lifetimeValueCents ?? 0;
       }),
     );
-    return entries.sort((a, b) => b.lastVisitAt - a.lastVisitAt);
+    return entries.sort((a, b) => b.lastVisitAt - a.lastVisitAt).map((e) =>
+      money ? e : { ...e, lifetimeSpendCents: null },
+    );
   },
 });

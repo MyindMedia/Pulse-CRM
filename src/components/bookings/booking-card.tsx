@@ -7,6 +7,7 @@ import { Progress } from "@/components/ui/progress";
 import { money, longDate, timeOfDay, duration } from "@/lib/format";
 import { meta, SESSION_STATUS } from "@/lib/labels";
 import { cn } from "@/lib/utils";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { bookingMoney, isOnline, type BookingRow } from "./types";
 import { HoldCountdown } from "./hold-countdown";
 import { RequestBadge } from "./request-decision";
@@ -26,6 +27,8 @@ export function BookingCard({
   booking: BookingRow;
   onClick: () => void;
 }) {
+  // Client money (spec 03): the capability, not the role. No column, no placeholder.
+  const { canSeeClientMoney } = useCapabilities();
   const m = bookingMoney(booking);
   const online = isOnline(booking);
   const status = meta(SESSION_STATUS, booking.status);
@@ -88,33 +91,41 @@ export function BookingCard({
             )}
           </div>
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-meta text-[0.6875rem] tabular-nums text-steel">
-                {money(m.paid)}
-                <span className="text-steel/70"> / {money(m.total)}</span>
-              </span>
-              {booking.status === "tentative" && booking.holdExpiresAt ? (
-                <HoldCountdown expiresAt={booking.holdExpiresAt} />
-              ) : (
-                <span
-                  className={cn(
-                    "font-meta text-[0.6875rem] tabular-nums",
-                    m.fullyPaid ? "text-positive" : "text-caution",
-                  )}
-                >
-                  {m.fullyPaid
-                    ? "Paid in full"
-                    : `${money(m.balance)} due`}
+          {canSeeClientMoney ? (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-meta text-[0.6875rem] tabular-nums text-steel">
+                  {money(m.paid)}
+                  <span className="text-steel/70"> / {money(m.total)}</span>
                 </span>
-              )}
+                {booking.status === "tentative" && booking.holdExpiresAt ? (
+                  <HoldCountdown expiresAt={booking.holdExpiresAt} />
+                ) : (
+                  <span
+                    className={cn(
+                      "font-meta text-[0.6875rem] tabular-nums",
+                      m.fullyPaid ? "text-positive" : "text-caution",
+                    )}
+                  >
+                    {m.fullyPaid
+                      ? "Paid in full"
+                      : `${money(m.balance)} due`}
+                  </span>
+                )}
+              </div>
+              <Progress
+                value={m.paid}
+                max={Math.max(m.total, 1)}
+                tone={m.fullyPaid ? "positive" : "gold"}
+              />
             </div>
-            <Progress
-              value={m.paid}
-              max={Math.max(m.total, 1)}
-              tone={m.fullyPaid ? "positive" : "gold"}
-            />
-          </div>
+          ) : (
+            booking.status === "tentative" && booking.holdExpiresAt ? (
+              <div className="flex items-center justify-end">
+                <HoldCountdown expiresAt={booking.holdExpiresAt} />
+              </div>
+            ) : null
+          )}
         </div>
       </div>
     </div>

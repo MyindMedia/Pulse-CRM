@@ -226,7 +226,8 @@ export const redeem = mutation({
     hours: v.number(),
   },
   handler: async (ctx, { sessionId, creditId, hours }) => {
-    const orgId = await currentOrgWithCapability(ctx, "sessions.edit");
+    // Applying a credit pays down the rate: a money action, not a booking edit.
+    const orgId = await currentOrgWithCapability(ctx, "invoices.send");
     if (!Number.isFinite(hours) || hours <= 0) {
       throw new ConvexError("Hours to apply must be positive.");
     }

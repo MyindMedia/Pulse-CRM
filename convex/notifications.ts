@@ -2,7 +2,8 @@ import { query, internalQuery, internalAction } from "./_generated/server";
 import { internalMutation } from "./functions";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { currentOrg } from "./lib/tenant";
+import { currentOrg, currentMoneySight } from "./lib/tenant";
+import { redactActivity, redactMessages } from "./lib/money";
 import { AccessError } from "./lib/access";
 import { sendEmail, studioReplyTo } from "./lib/email";
 import { studioEmailHtml } from "./lib/emailTemplates/layout";
@@ -57,11 +58,13 @@ export const recent = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { limit }) => {
     const orgId = await currentOrg(ctx);
-    return await ctx.db
+    const rows = await ctx.db
       .query("notifications")
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(limit ?? 30);
+    // Sent messages carry balances and pay links: money rows are for invoices.read only.
+    return redactMessages(rows, await currentMoneySight(ctx));
   },
 });
 
@@ -106,7 +109,8 @@ export const activityFeed = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(150);
-    return rows.filter((r) => NOTEWORTHY_ACTIVITY.has(r.kind)).slice(0, limit ?? 20);
+    const noteworthy = rows.filter((r) => NOTEWORTHY_ACTIVITY.has(r.kind));
+    return redactActivity(noteworthy, await currentMoneySight(ctx)).slice(0, limit ?? 20);
   },
 });
 
@@ -118,8 +122,9 @@ export const forSession = query({
       .query("notifications")
       .withIndex("by_session", (q) => q.eq("sessionId", sessionId))
       .collect();
-    return rows
-      .filter((r) => r.orgId === orgId)
-      .sort((a, b) => b._creationTime - a._creationTime);
+    return redactMessages(
+      rows.filter((r) => r.orgId === orgId).sort((a, b) => b._creationTime - a._creationTime),
+      await currentMoneySight(ctx),
+    );
   },
 });

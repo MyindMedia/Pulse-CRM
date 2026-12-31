@@ -14,6 +14,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { money, relativeTime } from "@/lib/format";
 import { titleCase } from "@/lib/labels";
 import { cn } from "@/lib/utils";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { bookingMoney, type PaymentRow } from "./types";
 
 type PaymentKind = "deposit" | "balance" | "full";
@@ -52,19 +53,29 @@ function MoneyLine({
  * Used by both the internal Bookings drawer and the calendar session
  * sheet so the payment surface stays identical across the app.
  */
-export function PaymentPanel({
-  sessionId,
-  rateCents,
-  depositCents,
-  amountPaidCents,
-  cancelled,
-}: {
+export function PaymentPanel(props: PaymentPanelProps) {
+  // Client money (spec 03): nothing renders, and nothing is fetched, until the
+  // capability is known and held. No $0, no "Unpaid", no skeleton with dollar glyphs.
+  const { canSeeClientMoney } = useCapabilities();
+  if (!canSeeClientMoney) return null;
+  return <PaymentPanelBody {...props} />;
+}
+
+type PaymentPanelProps = {
   sessionId: Id<"sessions">;
   rateCents: number;
   depositCents: number;
   amountPaidCents?: number;
   cancelled?: boolean;
-}) {
+};
+
+function PaymentPanelBody({
+  sessionId,
+  rateCents,
+  depositCents,
+  amountPaidCents,
+  cancelled,
+}: PaymentPanelProps) {
   const payments = useQuery(api.payments.forSession, { sessionId }) as
     | PaymentRow[]
     | undefined;

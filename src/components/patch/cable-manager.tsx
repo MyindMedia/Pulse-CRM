@@ -18,6 +18,7 @@ import { Section } from "@/components/ui/page";
 import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import { RunSheetButton } from "./run-sheet";
 import { money } from "@/lib/format";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cableColorHex, connectorMeta } from "./constants";
 import { CableStockDialog } from "./cable-stock-dialog";
@@ -40,7 +41,7 @@ type StockRow = {
   free: number;
   overCommitted: boolean;
   condition: string | null;
-  currentValueCents: number;
+  currentValueCents?: number;
 };
 
 type RunRow = {
@@ -81,6 +82,7 @@ export function CableManager({
   spaceName?: string;
   roomName?: string | null;
 }) {
+  const { canSeeClientMoney } = useCapabilities();
   const stock = useQuery(api.patchCables.stock, {}) as StockRow[] | undefined;
   const summary = useQuery(api.patchCables.stockSummary, {});
   const runs = useQuery(api.patchCables.runList, { patchSpaceId }) as RunRow[] | undefined;
@@ -329,7 +331,7 @@ export function CableManager({
                   <TH>Owned</TH>
                   <TH>Patched</TH>
                   <TH>Free</TH>
-                  <TH>Value</TH>
+                  {canSeeClientMoney && <TH>Value</TH>}
                 </TR>
               </THead>
               <TBody>
@@ -382,9 +384,11 @@ export function CableManager({
                           </Badge>
                         )}
                       </TD>
-                      <TD className="text-steel">
-                        {money(row.currentValueCents * row.quantity)}
-                      </TD>
+                      {canSeeClientMoney && typeof row.currentValueCents === "number" && (
+                        <TD className="text-steel">
+                          {money(row.currentValueCents * row.quantity)}
+                        </TD>
+                      )}
                     </TR>
                   );
                 })}

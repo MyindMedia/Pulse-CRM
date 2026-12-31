@@ -3,7 +3,8 @@ import { claimFile, fileUrl, retireFile } from "./lib/media";
 import { query } from "./_generated/server";
 import { mutation } from "./functions";
 import { v } from "convex/values";
-import { currentOrg, currentOrgWithCapability} from "./lib/tenant";
+import { currentOrg, currentOrgWithCapability, currentMoneySight } from "./lib/tenant";
+import { redactMoney, redactEach } from "./lib/money";
 import { isReleasable } from "./lib/guardrails";
 
 const stageV = v.union(
@@ -113,16 +114,19 @@ export const get = query({
       ctx.db.query("syncOpportunities").withIndex("by_song", (q) => q.eq("songId", id)).collect(),
     ]);
 
+    // Client money (invoices.read): the artist's lifetime value, each
+    // session's rate/deposit/paid, and a sync fee. Drop, never zero.
+    const sight = await currentMoneySight(ctx);
     return {
       ...song,
-      artist,
+      artist: artist ? redactMoney("artists", artist, sight) : artist,
       coverUrl: song.coverArtId ? await fileUrl(ctx, song.coverArtId) : null,
-      sessions: sessions.sort((a, b) => a.startTime - b.startTime),
+      sessions: redactEach("sessions", sessions.sort((a, b) => a.startTime - b.startTime), sight),
       deliverables: deliverables.sort((a, b) => b.version - a.version),
       openComments: comments.filter((c) => !c.resolved).length,
       split,
       campaign,
-      syncs,
+      syncs: redactEach("syncOpportunities", syncs, sight),
     };
   },
 });
@@ -148,9 +152,13 @@ export const overview = query({
 
     // Open balance = sum of what's still owed across the song's sessions.
     // Outstanding mirrors payments.ts: rateCents - amountPaidCents, floored at 0.
+    // Money: invoices.read. Staff without it get no figure and no "Collect balance" cue.
+    const sight = await currentMoneySight(ctx);
     let openBalanceCents = 0;
-    for (const s of sessions) {
-      openBalanceCents += Math.max(0, s.rateCents - (s.amountPaidCents ?? 0));
+    if (sight.money) {
+      for (const s of sessions) {
+        openBalanceCents += Math.max(0, s.rateCents - (s.amountPaidCents ?? 0));
+      }
     }
 
     // Has any completed session that has not yet produced a recap artifact?
@@ -172,7 +180,7 @@ export const overview = query({
 
     // Next-action heuristic, in priority order.
     let nextAction: string;
-    if (openBalanceCents > 0) nextAction = "Collect balance";
+    if (sight.money && openBalanceCents > 0) nextAction = "Collect balance";
     else if (completedAwaitingRecap) nextAction = "Send recap";
     else if (splitIncomplete) nextAction = "Complete split sheet";
     else nextAction = "On track";
@@ -185,7 +193,7 @@ export const overview = query({
       ownerName: owner?.name ?? null,
       clientId: artist?._id ?? null,
       clientName: artist?.name ?? null,
-      openBalanceCents,
+      openBalanceCents: sight.money ? openBalanceCents : null,
       sessionCount: sessions.length,
       splitStatus: split?.status ?? null,
       nextAction,

@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { staffSessionOrNull, holds } from "./lib/sessionAccess";
 import { effectiveStatus } from "./invoices";
+import { redactActivity } from "./lib/money";
 
 /* ============================================================
    Everything around a booking the session modal shows next to the
@@ -57,8 +58,12 @@ export const extras = query({
       .withIndex("by_org", (q) => q.eq("orgId", orgId))
       .order("desc")
       .take(HISTORY_SCAN);
-    const history = activity
-      .filter((a) => (a.entityType === "session" || a.entityType === "booking") && a.entityId === sessionId)
+    // The trail is prose with figures in it ("rate now $400"): money rows are
+    // for invoices.read only.
+    const history = redactActivity(
+      activity.filter((a) => (a.entityType === "session" || a.entityType === "booking") && a.entityId === sessionId),
+      { money: seesMoney, books: false },
+    )
       .slice(0, HISTORY_MAX)
       .map((a) => ({ _id: a._id, kind: a.kind, summary: a.summary, actorName: a.actorName ?? null, at: a._creationTime, accent: a.accent ?? null }));
 
