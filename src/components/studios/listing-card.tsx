@@ -17,7 +17,17 @@ export function ListingCard({ l, google }: { l: StudioListing; google?: GooglePl
     >
       {l.heroUrl && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={l.heroUrl} alt="" className="h-32 w-full object-cover" loading="lazy" />
+        <img
+          src={l.heroUrl}
+          alt=""
+          // Remote photo of unknown size: the intrinsic 16:9 default plus the
+          // fixed h-32 box reserve the space, so a late image cannot shift the card.
+          width={1280}
+          height={720}
+          className="h-32 w-full object-cover"
+          loading="lazy"
+          decoding="async"
+        />
       )}
       <div className="flex flex-1 flex-col gap-2 p-4">
         <h2 className="truncate font-grotesk text-sm font-semibold text-bone group-hover:text-gold">{l.name}</h2>

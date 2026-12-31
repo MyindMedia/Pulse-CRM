@@ -154,14 +154,22 @@ export default async function StudioProfilePage({ params }: Params) {
 
       {l.heroUrl && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={l.heroUrl} alt={`${l.name} studio`} className="mt-5 h-56 w-full rounded-lg object-cover sm:h-72" />
+        <img
+          src={l.heroUrl}
+          alt={`${l.name} studio`}
+          width={1280}
+          height={720}
+          fetchPriority="high"
+          decoding="async"
+          className="mt-5 h-56 w-full rounded-lg object-cover sm:h-72"
+        />
       )}
 
       <header className="mt-6 flex flex-col gap-3">
         <div className="flex items-center gap-3">
           {l.logoUrl && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={l.logoUrl} alt={`${l.name} logo`} className="size-12 shrink-0 rounded-md object-contain" />
+            <img src={l.logoUrl} alt={`${l.name} logo`} width={96} height={96} className="size-12 shrink-0 rounded-md object-contain" />
           )}
           <div className="min-w-0">
             <h1 className="font-grotesk text-3xl font-bold tracking-tight text-bone sm:text-4xl">{l.name}</h1>
@@ -219,7 +227,7 @@ export default async function StudioProfilePage({ params }: Params) {
               <li key={r._id} className="min-w-0 overflow-hidden rounded-lg border border-graphite/50 bg-coal-2">
                 {r.photos?.[0] && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={r.photos[0]} alt={r.name} className="h-36 w-full object-cover" loading="lazy" />
+                  <img src={r.photos[0]} alt={r.name} width={1280} height={720} className="h-36 w-full object-cover" loading="lazy" decoding="async" />
                 )}
                 <div className="flex flex-col gap-1 p-4">
                   <h3 className="font-grotesk text-sm font-semibold text-bone">{r.name}</h3>

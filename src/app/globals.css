@@ -1479,3 +1479,9 @@ html[data-theme="light"] .patch-canvas .react-flow__background {
     margin: 14mm;
   }
 }
+
+/* Marketing meta font deferral (see the inline script in src/app/layout.tsx).
+   While deferred, mono labels use the fallback stack, so IBM Plex Mono is not
+   fetched during first paint. Once the page has loaded the script sets
+   "plex" and the labels switch to IBM Plex Mono. */
+html[data-meta-font="defer"] { --font-meta: ui-monospace, "SF Mono", monospace; }

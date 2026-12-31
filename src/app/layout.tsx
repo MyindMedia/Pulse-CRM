@@ -42,6 +42,16 @@ async function bootUserId(): Promise<string | null> {
   }
 }
 
+/* Font preloads (spec 01). Every family below is attached to <html>, and Next
+   preloads each one on every page. On the signed-out marketing pages that was
+   nine high-priority woff2 files (~210 KB) racing the hero image for
+   bandwidth. Only the faces the first screen needs keep their preload: Inter
+   (body) and Anton (the hero headline). The rest set `preload: false`: they
+   are still declared and still load, with display swap, the moment something
+   on the page actually uses them, so the app shell (Archivo, JetBrains Mono,
+   IBM Plex Mono) and the below-fold marquee (Instrument Serif) are unchanged
+   apart from no longer being fetched ahead of time on pages that never use
+   them. */
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono", display: "swap", preload: false });
 // Archivo (400 to 800) is the hardware UI face; see src/app/hardware.css.
@@ -74,6 +84,7 @@ const ibmPlexMono = IBM_Plex_Mono({
   weight: ["400", "500", "600"],
   variable: "--font-ibm-plex-mono",
   display: "swap",
+  preload: false,
 });
 
 const SITE_URL = "https://studiopulse.tech";
@@ -155,6 +166,23 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           isolate` is a common one - and React then reports a mismatch for
           markup this app never rendered. */}
       <body className="min-h-full antialiased" suppressHydrationWarning>
+        {/* Marketing meta font, deferred (spec 01: <=2 high-priority fonts).
+            IBM Plex Mono (chrome-meta / font-meta, used by the nav and hero
+            labels) is not preloaded, but the browser still fetched its two
+            latin faces at VeryHigh priority during first paint. On the
+            public marketing pages, --font-meta starts as the monospace
+            fallback. After load, in idle time, the script fetches those two
+            faces with fetch priority "low" and registers them with FontFace,
+            then data-meta-font="plex" switches the labels over.
+            App, booking and auth routes are untouched, and without JS the
+            attribute is never set, so Plex loads as before. Keep the path list in
+            step with isMarketingPath in src/lib/marketing-routes.ts (#218). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){try{var p=location.pathname;if(p.length>1&&p.charAt(p.length-1)==='/')p=p.slice(0,-1);var ex=['/','/pricing','/mobile','/support','/privacy','/terms','/vs'];if(ex.indexOf(p)<0&&p!=='/studios'&&p.indexOf('/studios/')!==0)return;var d=document.documentElement;d.setAttribute('data-meta-font','defer');var done=function(){d.setAttribute('data-meta-font','plex');};var go=function(){if(!window.FontFace||!window.fetch){done();return;}var jobs=[];for(var i=0;i<document.styleSheets.length;i++){var ss=document.styleSheets[i],rules;try{rules=ss.cssRules;}catch(e){continue;}for(var j=0;j<rules.length;j++){var r=rules[j];if(!r.style||r.type!==5||r.style.getPropertyValue('font-family').replace(/[\"']/g,'')!=='IBM Plex Mono')continue;var w=r.style.getPropertyValue('font-weight');if(w!=='400'&&w!=='500')continue;var ur=r.style.getPropertyValue('unicode-range');if(ur&&ur.indexOf('U+0-FF')<0)continue;var src=r.style.getPropertyValue('src'),u=/url\\(([\"']?)([^\"')]+)\\1\\)/.exec(src);if(!u)continue;(function(href,weight,range){jobs.push(fetch(new URL(href,ss.href||location.href).href,{priority:'low'}).then(function(res){return res.arrayBuffer();}).then(function(buf){var desc={weight:weight,style:'normal',display:'swap'};if(range)desc.unicodeRange=range;var ff=new FontFace('IBM Plex Mono',buf,desc);document.fonts.add(ff);return ff.load();}));})(u[2],w,ur);}}if(!jobs.length){done();return;}Promise.all(jobs).then(done,done);};var arm=function(){var t=function(){setTimeout(go,1500);};if(window.requestIdleCallback)requestIdleCallback(t,{timeout:4000});else t();};if(document.readyState==='complete')arm();else window.addEventListener('load',arm,{once:true});}catch(e){document.documentElement.setAttribute('data-meta-font','plex');}})();"
+          }}
+        />
         {/* No-flash theme: set data-theme before paint. Dark is the default;
             only a saved choice ("light"/"dark") overrides it. The toggle updates
             it at runtime. */}

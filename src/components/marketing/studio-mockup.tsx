@@ -44,7 +44,15 @@ import { siteMedia } from "@/lib/media";
 const MOCKUP_SRC = "/mobile/studio-mockup.jpg";
 const VIDEO_SRC = siteMedia("/mobile/app-loop.mp4");
 const VIDEO_WEBM = siteMedia("/mobile/app-loop.webm");
-const POSTER_SRC = "/mobile/app-loop-poster.jpg";
+const POSTER_SRC = "/mobile/app-loop-poster.jpg"; // 720x1564, the JPEG fallback
+const POSTER_W = 720;
+const POSTER_H = 1564;
+/* WebP derivatives (360w / 720w) of the poster. The screen is only ~15% of the
+   photograph's width, so the reduced-motion image asks for a slot of about 20vw;
+   a <video poster> cannot take a srcset, so it gets the 720w file. */
+const POSTER_WEBP_720 = "/mobile/app-loop-poster-720.webp";
+const POSTER_WEBP_SET = "/mobile/app-loop-poster-360.webp 360w, /mobile/app-loop-poster-720.webp 720w";
+const POSTER_SIZES = "20vw";
 
 /* The screen's four virtual corners (where the straight edges would meet if the
    corners were not rounded), as fractions of the frame. Clockwise from top left. */
@@ -157,6 +165,9 @@ export function StudioMockup({ priority = false }: { priority?: boolean } = {}) 
   const screenRef = React.useRef<HTMLDivElement>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const [ready, setReady] = React.useState(false);
+  /* Below the fold the poster is not requested until the figure is near the
+     viewport, so it never shows up in the homepage's first-paint waterfall. */
+  const [near, setNear] = React.useState(false);
 
   /* Place the screen. Runs on mount and on every resize, because the matrix is
      in pixels and the photograph is fluid. */
@@ -201,8 +212,10 @@ export function StudioMockup({ priority = false }: { priority?: boolean } = {}) 
     if (reduced || !fig || !video) return;
     const io = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) void video.play().catch(() => {});
-        else video.pause();
+        if (e.isIntersecting) {
+          setNear(true);
+          void video.play().catch(() => {});
+        } else video.pause();
       },
       { threshold: 0.05, rootMargin: "600px 0px" },
     );
@@ -244,8 +257,18 @@ export function StudioMockup({ priority = false }: { priority?: boolean } = {}) 
           style={{ transformOrigin: "0 0", opacity: ready ? 1 : 0 }}
         >
           {reduced ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={POSTER_SRC} alt="" className="block size-full object-cover" />
+            <picture style={{ display: "contents" }}>
+              <source type="image/webp" srcSet={POSTER_WEBP_SET} sizes={POSTER_SIZES} />
+              <img
+                src={POSTER_SRC}
+                alt=""
+                width={POSTER_W}
+                height={POSTER_H}
+                loading={priority ? "eager" : "lazy"}
+                decoding="async"
+                className="block size-full object-cover"
+              />
+            </picture>
           ) : (
             <video
               ref={videoRef}
@@ -256,7 +279,7 @@ export function StudioMockup({ priority = false }: { priority?: boolean } = {}) 
               loop
               playsInline
               preload={priority ? "auto" : "none"}
-              poster={POSTER_SRC}
+              poster={priority || near ? POSTER_WEBP_720 : undefined}
               className="block size-full object-cover"
             >
               <source src={VIDEO_WEBM} type="video/webm" />
