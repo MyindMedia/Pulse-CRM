@@ -15,11 +15,11 @@ export function Pricing() {
       <GhostWord word="PRICING" className="text-obsidian/[0.05]" />
       <div className="relative z-10 mx-auto max-w-6xl">
         <Reveal className="mx-auto max-w-2xl text-center">
-          <p className="chrome-meta text-slate">Pulse OS pricing</p>
-          <h2 className="chrome-display chrome-fill-dark mt-4 text-4xl leading-[1.05] sm:text-5xl">
-            Three plans, <span className="not-italic text-gold-deep">no contract</span>
+          <p className="chrome-meta text-obsidian/70">Pulse OS pricing</p>
+          <h2 className="chrome-display mt-4 text-4xl leading-[1.05] text-obsidian sm:text-5xl">
+            Three plans, <span className="pricing-accent not-italic">no contract</span>
           </h2>
-          <p className="font-grotesk mt-5 text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-slate">
+          <p className="font-grotesk mt-5 text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-obsidian/70">
             Month to month, no per-seat fees, and card payments go to your own Stripe with no
             booking commission.
           </p>
@@ -40,13 +40,13 @@ export function Pricing() {
                       {t.introBadge}
                     </p>
                   )}
-                  <h3 className="font-grotesk text-xl font-semibold text-obsidian">{t.name}</h3>
-                  <p className="font-grotesk mt-1.5 text-sm text-slate">{t.tagline}</p>
+                  <h3 className="font-grotesk text-xl font-semibold text-pricing-card">{t.name}</h3>
+                  <p className="font-grotesk mt-1.5 text-sm text-pricing-card-muted">{t.tagline}</p>
                   <p className="mt-5 flex items-baseline gap-1.5">
-                    <span className="chrome-display chrome-fill-dark text-5xl leading-[1.1]">
+                    <span className="chrome-display text-5xl leading-[1.1] text-pricing-card">
                       {t.price}
                     </span>
-                    <span className="font-meta text-xs text-slate">{t.cadence}</span>
+                    <span className="font-meta text-xs text-pricing-card-muted">{t.cadence}</span>
                   </p>
                   {t.stepUp && (
                     <p className="font-grotesk mt-2 text-sm text-[#5a5a5a]">{t.stepUp}</p>

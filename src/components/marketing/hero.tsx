@@ -669,9 +669,9 @@ export function Hero() {
     <div className="relative z-10 flex items-center gap-6 border-b border-t border-graphite/40 bg-obsidian px-4 py-4 lg:px-8">
       <div className="chrome-meta hidden shrink-0 items-center gap-5 text-steel/80 lg:flex">
         <span>Pulse OS</span>
-        <span className="text-steel/40">\u00B7</span>
+        <span className="text-steel">{"\u00B7"}</span>
         <span>the Pulse app</span>
-        <span className="text-steel/40">\u00B7</span>
+        <span className="text-steel">{"\u00B7"}</span>
         {/* Live locale clock - effect-initialized, nbsp placeholder pre-hydration. */}
         <span suppressHydrationWarning>{clock ?? "\u00A0"}</span>
       </div>
@@ -681,7 +681,7 @@ export function Hero() {
           {[0, 1].map((copy) => (
             <ul key={copy} className="flex shrink-0 items-center" aria-hidden={copy === 1}>
               {CAPABILITIES.map((c) => (
-                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel/70">
+                <li key={c} className="chrome-meta flex items-center gap-6 px-6 text-steel">
                   <span className="size-1 rounded-full bg-gold/70" />
                   {c}
                 </li>
