@@ -24,6 +24,7 @@ import { money } from "@/lib/format";
 import { SetPayDialog, type PayTarget } from "@/components/payroll/set-pay-dialog";
 import { PayoutsPanel } from "@/components/payroll/payouts-panel";
 import { useCapabilities } from "@/lib/use-capabilities";
+import { CapabilityGuard } from "@/components/shell/capability-guard";
 import { payPeriodFor, defaultAnchorDate, type PaySchedule } from "@/lib/pay-period";
 
 type Range = "period" | "lastPeriod" | "month" | "last" | "year" | "all";
@@ -52,7 +53,7 @@ function payLabel(payType: string | null, rateCents: number | null): string {
   return payType === "hourly" ? `${money(rateCents)}/hr` : `${money(rateCents)}/yr`;
 }
 
-export default function PayrollPage() {
+function PayrollView() {
   const [range, setRange] = React.useState<Range>("period");
   const [payTarget, setPayTarget] = React.useState<PayTarget | undefined>(undefined);
   const [payOpen, setPayOpen] = React.useState(false);
@@ -204,5 +205,13 @@ export default function PayrollPage() {
 
       <SetPayDialog target={payTarget} open={payOpen} onOpenChange={(o) => { setPayOpen(o); if (!o) setPayTarget(undefined); }} />
     </div>
+  );
+}
+
+export default function PayrollPage() {
+  return (
+    <CapabilityGuard cap="insights.read" title="Payroll is for studio leadership">
+      <PayrollView />
+    </CapabilityGuard>
   );
 }

@@ -258,3 +258,19 @@ describe("reads strip the figures for staff without invoices.read", () => {
     expect(redactMessages(msgs, { money: false, books: false })).toEqual([msgs[1]]);
   });
 });
+
+describe("redactActivity: session.comp does not swallow session.completed", () => {
+  const rows = [
+    { kind: "session.completed", summary: "Studio A session marked complete" },
+    { kind: "session.comp.set", summary: "Session comp set" },
+    { kind: "session.comp.cleared", summary: "Session comp cleared" },
+    { kind: "session.comp", summary: "Session comp" },
+  ];
+  it("keeps session.completed for floor staff and still drops the comp kinds", () => {
+    const kept = redactActivity(rows, { money: false, books: true }).map((r) => r.kind);
+    expect(kept).toEqual(["session.completed"]);
+  });
+  it("returns every row to someone who can see money", () => {
+    expect(redactActivity(rows, { money: true, books: false })).toBe(rows);
+  });
+});
