@@ -27,7 +27,7 @@ const FAQS = [
   },
   {
     q: "Can I bring my whole team?",
-    a: "Yes. Every plan includes team logins with roles and no per-seat fees. Growth and Max add the staff schedule, clocking in on a phone and payroll, so engineers and managers all work from the same studio workspace.",
+    a: "Yes. Every plan includes team logins with roles and no per-seat fees. Growth and Max add the staff schedule, clocking in on a phone and staff hours tracked for payroll, so engineers and managers all work from the same studio workspace.",
   },
   {
     q: "Is the booking page branded as my studio?",

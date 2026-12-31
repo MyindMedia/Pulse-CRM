@@ -30,7 +30,7 @@ const HIGHLIGHTS: Record<TierKey, string[]> = {
   ],
   growth: [
     "Everything in Core",
-    "Staff scheduling, time clock and payroll",
+    "Staff scheduling, time clock and staff hours for payroll",
     "Gear list, cable map and software subscriptions",
     "Packages, memberships and expenses",
     "The assistant",
@@ -98,12 +98,14 @@ export function marketingTiers(): MarketingTier[] {
 }
 
 /** The stacked founding offer in one sentence: "14-day free trial, then 50%
- *  off your first 3 months" (owner decision, 2026-12-16). */
+ *  off your first 3 months" (owner decision, 2026-12-16). Used by the share
+ *  cards and the homepage description. Same wording as OFFER_PHRASE in
+ *  src/app/pricing/model.ts. */
 export const OFFER_PHRASE = `${PLATFORM_TRIAL_DAYS}-day free trial, then ${EARLY_ADOPTER_DISCOUNT_PCT}% off your first ${EARLY_ADOPTER_MONTHS} months`;
 
-/** "From $74.50/mo for 3 months, then $149" - the entry price for metadata
- *  and share cards, so the number a search result promises is the number the
- *  page shows. An intro price always carries its step-up. */
+/** The entry offer for metadata and share cards, so what a search result or a
+ *  shared link promises is what the page shows. While the founding offer is
+ *  open: "14-day free trial, then 50% off your first 3 months". */
 export function fromPriceLabel(): string {
   const entry = SELLABLE_TIERS[0];
   const full = PLAN_LIMITS[entry].priceCents;

@@ -4,14 +4,15 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { stripeClient, priceIdForTier, hasPriceId, tierForPriceId } from "./lib/stripe";
 import { TIERS, PLATFORM_TRIAL_DAYS } from "./lib/pricing";
-import { buildSubscriptionCheckoutParams, isBetaPlan, trialSpec } from "./lib/trialCheckout";
+import {
+  FOUNDING_COUPON_ENV, buildSubscriptionCheckoutParams, resolveFoundingDiscounts, forgetFoundingDiscount, isDiscountError, isBetaPlan, trialSpec,
+  type CheckoutDiscount,
+} from "./lib/trialCheckout";
 import { assertNoLiveSubscription } from "./agencyBilling";
 import { DEMO_ORG } from "./lib/tier";
 import { tierV, intervalV } from "./lib/tierV";
 import type { TierKey } from "./lib/plans";
-import {
-  EARLY_ADOPTER_MONTHS, EARLY_ADOPTER_DISCOUNT_PCT, earlyAdopterApplies,
-} from "./lib/plans";
+import { earlyAdopterApplies } from "./lib/plans";
 import { sendEmail } from "./lib/email";
 import { activationEmailSubject, activationEmailHtml } from "./lib/emailTemplates/activation";
 import { allowClerkIdentifier } from "./lib/clerkAllowlist";
@@ -22,32 +23,34 @@ import type { Id } from "./_generated/dataModel";
 // Every tier is self-serve: Core, Growth and Max all check out without a call.
 const SELF_SERVE_TIERS = new Set<string>(["core", "growth", "max"]);
 
-/* Early adopter: half price for the first few months, expressed as a
-   repeating Stripe coupon rather than a second set of price objects. A
-   coupon is the only shape that steps back up on its own; a cheaper price
-   id would have to be migrated by hand in month four, and the one that
-   never gets migrated is the one that costs real money.
+/* Founding offer: 50% off monthly plans for the first 3 months, stacked on
+   top of the 14-day free trial (owner decision, 2026-12-16). It is a
+   repeating Stripe coupon that Lawrence creates once in the Stripe
+   dashboard; checkout reads its id (or a promotion code id) from
+   STRIPE_FOUNDING_COUPON_ID and never creates a coupon. A coupon is the only
+   shape that steps back up on its own.
 
    Monthly only. Stripe counts a repeating discount in months, so three
    months against a yearly subscription lands entirely on that year's single
    invoice - half off twelve months instead of three.
 
-   Both checkout paths go through here. The public one used to skip it
-   entirely, which meant the landing page advertised a launch offer and then
-   charged full price at the till. */
-async function earlyAdopterDiscounts(
+   If the variable is unset, checkout still opens with the trial and no
+   discount, and logs a warning so the missing setting is visible.
+
+   Both checkout paths go through here. */
+async function foundingOfferDiscounts(
   stripe: ReturnType<typeof stripeClient>,
   tier: TierKey,
   interval: "month" | "year",
-): Promise<{ coupon: string }[] | undefined> {
+): Promise<CheckoutDiscount[] | undefined> {
   if (!earlyAdopterApplies(tier, interval)) return undefined;
-  const coupon = await stripe.coupons.create({
-    percent_off: EARLY_ADOPTER_DISCOUNT_PCT,
-    duration: "repeating",
-    duration_in_months: EARLY_ADOPTER_MONTHS,
-    name: `Early adopter - ${EARLY_ADOPTER_DISCOUNT_PCT}% off for ${EARLY_ADOPTER_MONTHS} months`,
-  });
-  return [{ coupon: coupon.id }];
+  const discounts = await resolveFoundingDiscounts(stripe, process.env[FOUNDING_COUPON_ENV]);
+  if (!discounts) {
+    console.warn(
+      `${FOUNDING_COUPON_ENV} is not set: opening checkout with the trial but without the founding offer discount.`,
+    );
+  }
+  return discounts;
 }
 
 /** PUBLIC. Which tier + interval prices are configured, so the pricing page
@@ -93,7 +96,7 @@ export const beginBetaConversionCheckout = action({
     const stripe = stripeClient();
     await assertNoLiveSubscription(stripe, org.billingSubscriptionId);
     const priceId = priceIdForTier(tier as TierKey, interval);
-    const discounts = await earlyAdopterDiscounts(stripe, tier as TierKey, interval);
+    const discounts = await foundingOfferDiscounts(stripe, tier as TierKey, interval);
 
     let customer = org.billingCustomerId;
     if (!customer) {
@@ -110,7 +113,8 @@ export const beginBetaConversionCheckout = action({
     const trial = termEnd ? trialSpec({ trialEndsAt: termEnd, now: Date.now() }) : { kind: "none" as const };
 
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-    const session = await stripe.checkout.sessions.create(
+    const { session } = await createCheckoutSession(
+      stripe,
       buildSubscriptionCheckoutParams({
         customer,
         lineItems: [{ price: priceId, quantity: 1 }],
@@ -120,6 +124,7 @@ export const beginBetaConversionCheckout = action({
         successUrl: `${baseUrl}/billing/added?session_id={CHECKOUT_SESSION_ID}&plan=1`,
         cancelUrl: `${baseUrl}/billing`,
       }),
+      discounts,
     );
     return { checkoutUrl: session.url, deferredUntil: trial.kind === "until" ? trial.at : null };
   },
@@ -185,6 +190,34 @@ export const myPlan = query({
    and claimCheckout links it to the paid subscription.
    ============================================================ */
 
+/** Create a subscription Checkout session. If Stripe rejects the founding
+ *  discount (for example the coupon or promotion code was deactivated after it
+ *  was cached), forget the cached id and retry once without the discount, so
+ *  checkout still opens with the trial. Any other error is rethrown. */
+async function createCheckoutSession(
+  stripe: ReturnType<typeof stripeClient>,
+  params: ReturnType<typeof buildSubscriptionCheckoutParams>,
+  discounts: CheckoutDiscount[] | undefined,
+): Promise<{
+  session: Awaited<ReturnType<ReturnType<typeof stripeClient>["checkout"]["sessions"]["create"]>>;
+  discountApplied: boolean;
+}> {
+  try {
+    const session = await stripe.checkout.sessions.create(params);
+    return { session, discountApplied: Boolean(discounts) };
+  } catch (err) {
+    if (!discounts || !isDiscountError(err)) throw err;
+    console.warn(
+      `Founding offer discount rejected by Stripe (${String((err as Error)?.message ?? err)}). Cleared the cached id and retrying checkout without the discount.`,
+    );
+    forgetFoundingDiscount(process.env[FOUNDING_COUPON_ENV]);
+    const rest = { ...params };
+    delete rest.discounts;
+    const session = await stripe.checkout.sessions.create(rest);
+    return { session, discountApplied: false };
+  }
+}
+
 /** The pay-first signup checkout, shared by the pricing page and the resume
  *  link in a reminder email. The lead id rides in metadata so the webhook can
  *  close the lead the moment the checkout completes. */
@@ -194,13 +227,18 @@ export async function createSignupCheckout(args: {
   email?: string;
   studioName?: string;
   leadId?: string;
+  /** The email already completed a signup checkout: no trial, no founding offer. */
+  repeatEmail?: boolean;
 }): Promise<{ checkoutUrl: string | null; earlyAdopter: boolean; sessionId: string }> {
   const { tier, interval } = args;
   if (!SELF_SERVE_TIERS.has(tier)) throw new Error("That tier is not self-serve.");
   const stripe = stripeClient();
   const priceId = priceIdForTier(tier, interval);
   // The landing page sells the launch offer, so the till has to honour it.
-  const discounts = await earlyAdopterDiscounts(stripe, tier, interval);
+  // One trial and one founding offer per email: an address whose earlier
+  // signup checkout completed starts paying right away, at the regular price.
+  const repeat = Boolean(args.repeatEmail);
+  const discounts = repeat ? undefined : await foundingOfferDiscounts(stripe, tier, interval);
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const meta: Record<string, string> = {
     kind: "platform_signup",
@@ -209,7 +247,8 @@ export async function createSignupCheckout(args: {
     ...(args.leadId ? { leadId: args.leadId } : {}),
   };
   const studioName = args.studioName?.trim();
-  const session = await stripe.checkout.sessions.create(
+  const { session, discountApplied } = await createCheckoutSession(
+    stripe,
     buildSubscriptionCheckoutParams({
       lineItems: [{ price: priceId, quantity: 1 }],
       customerEmail: args.email,
@@ -222,13 +261,16 @@ export async function createSignupCheckout(args: {
           ...(studioName ? { text: { default_value: studioName.slice(0, 255) } } : {}),
         },
       ],
-      trial: trialSpec({ trialDays: PLATFORM_TRIAL_DAYS, now: Date.now() }),
+      trial: repeat
+        ? { kind: "none" as const }
+        : trialSpec({ trialDays: PLATFORM_TRIAL_DAYS, now: Date.now() }),
       metadata: meta,
       successUrl: `${baseUrl}/welcome/activate?session_id={CHECKOUT_SESSION_ID}`,
       cancelUrl: `${baseUrl}/pricing`,
     }),
+    discounts,
   );
-  return { checkoutUrl: session.url, earlyAdopter: Boolean(discounts), sessionId: session.id };
+  return { checkoutUrl: session.url, earlyAdopter: discountApplied, sessionId: session.id };
 }
 
 /** Public (no auth) - start a pay-first signup checkout for a self-serve tier.
@@ -261,12 +303,21 @@ export const beginPublicCheckout = action({
         country: args.country,
       });
     }
+    // With no email in the dialog, fall back to the signed-in Clerk user's
+    // email, when there is one. Anonymous checkouts with no email cannot be
+    // matched to an earlier trial (documented follow-up).
+    const identityEmail = lead ? null : ((await ctx.auth.getUserIdentity())?.email ?? null);
+    const checkEmail = lead?.email ?? identityEmail;
+    const repeatEmail = checkEmail
+      ? await ctx.runQuery(internal.signupLeads._emailConverted, { email: checkEmail })
+      : false;
     const out = await createSignupCheckout({
       tier,
       interval,
       email: lead?.email,
       studioName: lead?.studioName,
       leadId: lead?.leadId,
+      repeatEmail,
     });
     if (lead) {
       await ctx.runMutation(internal.signupLeads._setSession, {
