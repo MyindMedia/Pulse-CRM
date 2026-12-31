@@ -72,7 +72,6 @@ export function Hero() {
       // ENTRANCE waits (below) for the stage images to decode. Creating the
       // pin late was what stalled the wheel: two viewports of pin spacer that
       // Lenis had never measured.
-      const mountedAt = performance.now();
 
       // The monitor's transform-origin is its BASE (bottom center), and the
       // desk render is sized + welded to that base in the markup, so every
@@ -105,36 +104,20 @@ export function Hero() {
 
           // The entrance is built once the frame, the desk and the first screen
           // have DECODED (capped at 4s), so the screen can never appear
-          // on cue while the frame is still downloading. The wait is
-          // subtracted from the entrance delay, so on a fast connection the
-          // timing against the SiteReveal wipe is unchanged.
+          // on cue while the frame is still downloading.
           const buildEntrance = () => {
-            // Entrance: headline lines clip + rise, the monitor swivels up into
-            // its settle pose standing on the (already painted) desk, then the
-            // supporting copy/CTAs fade up. Delayed so it begins as the
-            // SiteReveal columns wipe away.
-            const waited = (performance.now() - mountedAt) / 1000;
-              const entranceDelay = Math.max(0, 1.35 - waited);
-              const tl = gsap.timeline({ defaults: { ease: "power3.out" }, delay: entranceDelay });
+            // Entrance, starting from VISIBLE (QA #225 round 3). The hero used
+            // to wait for the SiteReveal wipe (removed) and start clipped or at
+            // opacity 0, so the headline, desk and CTA stayed hidden for about
+            // 2-3 s. Now nothing waits and nothing starts hidden: the headline
+            // only settles up a few pixels, the desk and copy are untouched,
+            // and the monitor swivels into its settle pose at full opacity.
+            const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
             tl.fromTo(
               "[data-hero-line]",
-              { yPercent: 115, clipPath: "inset(0 0 100% 0)" },
-              { yPercent: 0, clipPath: "inset(0 0 -10% 0)", duration: 0.9, stagger: 0.12 },
+              { yPercent: 6 },
+              { yPercent: 0, duration: 0.6, stagger: 0.08 },
             )
-              // The studio desk is NOT animated: it is the LCP element and is
-              // painted at its resting opacity from the first frame (spec 01).
-              // Only the flanking background mains fade in here; this is the
-              // ONLY tween that touches their opacity (a second scrub tween on
-              // the same property re-renders the hidden from-state when
-              // scrubbing backwards past it, blinking them out). It keeps the
-              // slot the desk fade used to have, so the monitor swing, which
-              // starts with it ("<"), keeps its timing.
-              .fromTo(
-                "[data-hero-bgspeaker]",
-                { autoAlpha: 0 },
-                { autoAlpha: 1, duration: 0.5 },
-                "-=0.5",
-              )
               // The swing is the entrance. Three things keep the frame and the
               // screen reading as ONE object while it happens:
               //  - it starts with the desk (same instant), not 0.3s after it,
@@ -152,16 +135,10 @@ export function Hero() {
                 "<",
               )
               .fromTo(
-                "[data-hero-monitor]",
-                { opacity: 0 },
-                { opacity: 1, duration: 0.1, ease: "none" },
-                "<",
-              )
-              .fromTo(
                 "[data-hero-fade]",
-                { y: 24, opacity: 0 },
-                { y: 0, opacity: 1, duration: 0.7, stagger: 0.1 },
-                "-=0.6",
+                { y: 8 },
+                { y: 0, duration: 0.5, stagger: 0.06 },
+                "<",
               );
           };
 
@@ -351,7 +328,7 @@ export function Hero() {
           key={side}
           data-hero-bgspeaker
           aria-hidden
-          className="hero-speaker pointer-events-none absolute bottom-[38%] z-0 hidden select-none opacity-85 motion-safe:opacity-0 lg:block"
+          className="hero-speaker pointer-events-none absolute bottom-[38%] z-0 hidden select-none opacity-85 lg:block"
           style={{ [side]: "-3.5%" } as React.CSSProperties}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -390,7 +367,7 @@ export function Hero() {
           <span className="block overflow-hidden">
             <span
               data-hero-line
-              className="chrome-fill block text-[clamp(1.6rem,4.6vw,3.9rem)] tracking-[0.01em] motion-safe:[clip-path:inset(0_0_100%_0)]"
+              className="chrome-fill block text-[clamp(1.6rem,4.6vw,3.9rem)] tracking-[0.01em]"
             >
               Run your studio with
             </span>
@@ -400,7 +377,7 @@ export function Hero() {
               wrapper or its bottom gets cut off. */}
           <span data-hero-ghost className="mt-[0.35em] block">
             <span className="block overflow-hidden">
-              <span data-hero-line className="block whitespace-nowrap motion-safe:[clip-path:inset(0_0_100%_0)]">
+              <span data-hero-line className="block whitespace-nowrap">
                 <span className="sr-only">Pulse OS</span>
                 <picture style={{ display: "contents" }}>
                   <source type="image/webp" srcSet="/pulse-logo-main.webp" />
@@ -507,7 +484,7 @@ export function Hero() {
                 center): every rotate/scale swivels it in place on the desk. */}
           <div
             data-hero-monitor
-            className="relative z-10 w-full will-change-transform [transform-style:preserve-3d] [transform-origin:50%_100%] motion-safe:opacity-0"
+            className="relative z-10 w-full will-change-transform [transform-style:preserve-3d] [transform-origin:50%_100%]"
             style={{ transform: "rotateY(0deg) scale(0.8)" }}
           >
             {/* 3D body: a back face + left side wall extruded behind the flat
@@ -634,7 +611,7 @@ export function Hero() {
         <p
           data-hero-fade
           data-hero-exit
-          className="font-grotesk mx-auto mt-10 max-w-[540px] text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-mist/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.85),0_2px_18px_rgba(0,0,0,0.7)] motion-safe:opacity-0"
+          className="font-grotesk mx-auto mt-10 max-w-[540px] text-[17px] font-medium leading-relaxed tracking-[-0.01em] text-mist/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.85),0_2px_18px_rgba(0,0,0,0.7)]"
         >
           Bookings, payments, staff shifts, inventory and song rights in one place,
           with an AI manager that suggests the next step and does it when you approve, so your team runs
@@ -653,8 +630,8 @@ export function Hero() {
             normal flow. */}
         <div
           data-hero-fade
-          data-hero-cta
-          className="mt-9 flex flex-wrap items-center justify-center gap-3 motion-safe:opacity-0 md:absolute md:inset-x-0 md:top-[calc(100dvh-5.5rem)] md:z-30 md:mt-0"
+          data-hero-exit
+          className="mt-9 flex flex-wrap items-center justify-center gap-3"
         >
           <Link
             href="/pricing"

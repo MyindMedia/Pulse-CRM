@@ -45,6 +45,10 @@ const isPublicRoute = createRouteMatcher([
   "/support", // the App Store listing's support URL - App Review opens it signed out
   "/mobile", // the App Store download page - must be reachable signed out and scrapeable
   "/mobile/(.*)", // its social card (opengraph-image, twitter-image) — a bare "/mobile" does not cover these
+  // The kiosk renders its own signed-out prompt (src/app/kiosk). Letting the
+  // page load instead of redirecting to /sign-in keeps an embedded kiosk
+  // frameable; session data stays behind the Convex auth checks.
+  "/kiosk",
   "/.well-known/apple-app-site-association", // iOS Universal Link verification
   "/plaid/oauth", // native bank OAuth returns without requiring a web login
   "/google/callback", // Google OAuth return: forwards to Convex, which redirects into the app

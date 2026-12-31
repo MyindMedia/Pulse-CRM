@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Disc3 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { RoomPhoto } from "@/components/media/room-photo";
 import { tintFromString } from "@/lib/utils";
 
 /**
@@ -33,9 +34,9 @@ export function RoomCover({
     >
       {!exhausted && current ? (
         <>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <RoomPhoto
             src={current}
+            sizes="(max-width: 640px) 100vw, 400px"
             alt={name}
             loading="lazy"
             onError={() => setIndex((i) => i + 1)}
