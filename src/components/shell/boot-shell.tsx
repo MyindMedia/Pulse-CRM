@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { activeNav } from "@/lib/nav";
 import { useCollapsiblePanel } from "@/lib/use-collapsible-panel";
 import { useBootSnapshotStore } from "@/lib/boot-snapshot";
+import { useCapabilities } from "@/lib/use-capabilities";
+import { paletteCopy } from "@/lib/palette";
 import { PageHeaderSlotProvider, useSlotRef } from "@/components/shell/page-header-slot";
 import { BaySkeleton, BootChassis } from "@/components/shell/boot-chassis";
 
@@ -44,8 +46,12 @@ function BootShellBody() {
   const snapshot = pathname === "/dashboard" && !!store?.hasData();
   const titleRef = useSlotRef("title");
   const actionsRef = useSlotRef("actions");
+  // The role this person had last time, from the boot cache: the well names
+  // invoices only for someone who can search them.
+  const { can, loaded } = useCapabilities();
   return (
     <BootChassis
+      searchLabel={paletteCopy(loaded && can("invoices.read")).well}
       collapsed={collapsed}
       title={activeNav(pathname)?.label ?? "Pulse"}
       titleRef={titleRef}
